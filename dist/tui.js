@@ -1,9 +1,9 @@
 // main.ts
 import { createSignal as createSignal2 } from "solid-js";
 import { createComponent } from "@opentui/solid";
-import fs3 from "node:fs";
-import os3 from "node:os";
-import path3 from "node:path";
+import fs4 from "node:fs";
+import os4 from "node:os";
+import path4 from "node:path";
 
 // src/active-provider.ts
 function rec(v) {
@@ -171,8 +171,27 @@ async function detectActiveProvider(api, opts = {}) {
     }
     const id = pickProviderIDFromModelLike(r, known);
     if (id) {
+      const rr = rec(r);
+      let mid;
+      for (const mk of ["modelID", "modelId"]) {
+        const v2 = rr?.[mk];
+        if (typeof v2 === "string" && v2 !== "") {
+          mid = v2;
+          break;
+        }
+      }
+      if (!mid) {
+        const sub = rec(rr?.["info"]) ?? rec(rr?.["model"]);
+        for (const mk of ["modelID", "modelId"]) {
+          const v2 = sub?.[mk];
+          if (typeof v2 === "string" && v2 !== "") {
+            mid = v2;
+            break;
+          }
+        }
+      }
       notes.push(isFn ? `api.ui.model.${key}() \u2192 ${id}` : `api.ui.model.${key} \u2192 ${id}`);
-      return { providerID: id, notes };
+      return mid ? { providerID: id, modelID: mid, notes } : { providerID: id, notes };
     }
   }
   const SESSION_LIST_LIMIT = 200;
@@ -565,6 +584,168 @@ function authFileTrace() {
   return `${dbCredentialTrace()} | ${path2.basename(from)} [${list.map((p) => p.id).join(",")}] \u2192 [${merged.map((p) => p.id).join(",") || "(\u7A7A)"}]`;
 }
 
+// src/opencode-config.ts
+import fs3 from "node:fs";
+import os3 from "node:os";
+import path3 from "node:path";
+var modelsCache = { map: {} };
+function configDir() {
+  const env = process.env.OPENCODE_CONFIG_DIR;
+  if (env && env.trim() !== "") return env;
+  return path3.join(os3.homedir(), ".config", "opencode");
+}
+function stripJsonComments(src) {
+  let out = "";
+  let i = 0;
+  const n = src.length;
+  let inStr = false;
+  let esc = false;
+  const isTrailingComma = () => {
+    let k = i + 1;
+    while (k < n) {
+      if (src[k] === "/" && src[k + 1] === "/") {
+        while (k < n && src[k] !== "\n") k += 1;
+        continue;
+      }
+      if (src[k] === "/" && src[k + 1] === "*") {
+        k += 2;
+        while (k < n && !(src[k] === "*" && src[k + 1] === "/")) k += 1;
+        k += 2;
+        continue;
+      }
+      if (src[k] === " " || src[k] === "	" || src[k] === "\n" || src[k] === "\r") {
+        k += 1;
+        continue;
+      }
+      return src[k] === "}" || src[k] === "]";
+    }
+    return false;
+  };
+  while (i < n) {
+    const c = src[i];
+    if (inStr) {
+      out += c;
+      if (esc) esc = false;
+      else if (c === "\\") esc = true;
+      else if (c === '"') inStr = false;
+      i += 1;
+      continue;
+    }
+    if (c === '"') {
+      inStr = true;
+      out += c;
+      i += 1;
+      continue;
+    }
+    if (c === "," && isTrailingComma()) {
+      i += 1;
+      continue;
+    }
+    if (c === "/" && src[i + 1] === "/") {
+      while (i < n && src[i] !== "\n") i += 1;
+      continue;
+    }
+    if (c === "/" && src[i + 1] === "*") {
+      i += 2;
+      while (i < n && !(src[i] === "*" && src[i + 1] === "/")) i += 1;
+      i += 2;
+      continue;
+    }
+    out += c;
+    i += 1;
+  }
+  return out;
+}
+function parseConfigFile(raw) {
+  const tryParse = (s) => {
+    try {
+      const v = JSON.parse(s);
+      return v !== null && typeof v === "object" && !Array.isArray(v) ? v : void 0;
+    } catch {
+      return void 0;
+    }
+  };
+  return tryParse(raw) ?? tryParse(stripJsonComments(raw));
+}
+function resolveApiKey(v) {
+  if (typeof v !== "string") return { ok: true, value: void 0 };
+  const t = v.trim();
+  if (t === "") return { ok: true, value: void 0 };
+  const envM = /^\{env:([^}]+)\}$/.exec(t);
+  if (envM) {
+    const val = process.env[envM[1]];
+    return { ok: true, value: val && val.trim() !== "" ? val : void 0 };
+  }
+  if (/^\{file:/.test(t)) {
+    return { ok: false, reason: `apiKey \u4F7F\u7528\u4E86 {file:} \u5360\u4F4D\uFF0C\u672C\u63D2\u4EF6\u4E0D\u652F\u6301\uFF08\u8BF7\u6539\u7528\u660E\u6587\u6216 {env:VAR}\uFF09` };
+  }
+  return { ok: true, value: t };
+}
+function collectProviders(root) {
+  const out = [];
+  const sections = [root["providers"], root["provider"]];
+  for (const section of sections) {
+    const rec2 = section !== null && typeof section === "object" && !Array.isArray(section) ? section : void 0;
+    if (!rec2) continue;
+    for (const [id, value] of Object.entries(rec2)) {
+      const entry = value !== null && typeof value === "object" ? value : void 0;
+      if (!entry) continue;
+      const settings = (entry.settings !== null && typeof entry.settings === "object" ? entry.settings : void 0) ?? (entry.options !== null && typeof entry.options === "object" ? entry.options : void 0);
+      if (!settings) continue;
+      const baseURL = typeof settings.baseURL === "string" && settings.baseURL.trim() !== "" ? settings.baseURL : void 0;
+      const keyRes = resolveApiKey(settings.apiKey);
+      const apiKey = keyRes.ok ? keyRes.value : void 0;
+      const name = typeof entry.name === "string" ? entry.name : void 0;
+      const models = {};
+      const modelsRaw = entry.models;
+      if (modelsRaw !== null && typeof modelsRaw === "object") {
+        for (const [key, mv] of Object.entries(modelsRaw)) {
+          const mr = mv !== null && typeof mv === "object" ? mv : void 0;
+          const mid = typeof mr?.modelID === "string" ? mr.modelID : typeof mr?.id === "string" ? mr.id : void 0;
+          if (mid) models[key] = mid;
+        }
+      }
+      out.push({ id, name, baseURL, apiKey, models: Object.keys(models).length > 0 ? models : void 0 });
+    }
+  }
+  return out;
+}
+var cache3 = null;
+var TTL_MS3 = 3e4;
+function configProviders() {
+  const now = Date.now();
+  if (cache3 && now - cache3.at < TTL_MS3) return cache3.list;
+  const dir = configDir();
+  const list = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const fname of ["opencode.json", "opencode.jsonc"]) {
+    const p = path3.join(dir, fname);
+    try {
+      if (!fs3.existsSync(p)) continue;
+      const root = parseConfigFile(fs3.readFileSync(p, "utf8"));
+      if (!root) continue;
+      const entries = collectProviders(root);
+      for (const entry of entries) {
+        if (entry.id !== void 0 && seen.has(entry.id)) continue;
+        if (entry.id !== void 0) seen.add(entry.id);
+        list.push(entry);
+      }
+    } catch {
+    }
+  }
+  const map = {};
+  for (const p of list) Object.assign(map, p.models ?? {});
+  modelsCache.map = map;
+  cache3 = { at: now, list };
+  return list;
+}
+function configModelID(modelKey) {
+  return modelsCache.map[modelKey];
+}
+function configTrace() {
+  return `opencode.json(c) [${configProviders().map((p) => p.id).join(",") || "(\u7A7A)"}]`;
+}
+
 // src/http.ts
 function matchesAny(haystack, needles) {
   const s = haystack.toLowerCase();
@@ -905,6 +1086,244 @@ var kimiAdapter = {
   fetch: fetchKimi
 };
 
+// src/parsers/magpie.ts
+var PROVIDER_SHORT = {
+  zcode: "ZCode",
+  workbuddy: "WBuddy",
+  "workbuddy-ai": "WBuddyAI",
+  minimaxcn: "MM-CN",
+  "minimax-cn": "MM-CN",
+  "minimax-code": "MM-Code",
+  "opencode-zen-free": "ZenFree",
+  raccoon: "\u5C0F\u6D63\u718A",
+  "trae-cn": "Trae",
+  doubaowork: "\u8C46\u5305",
+  codearts: "CArts",
+  "cloudflare-workers-ai": "CF",
+  marvis: "Marvis",
+  "autoclaw-cn": "AutoClaw",
+  "agnes-code": "Agnes",
+  qwenwork: "Qwen",
+  zhipu: "Zhipu"
+};
+var WINDOW_SHORT = [
+  [/^5\s*hours?$/i, "5h"],
+  [/^4\s*hours?$/i, "4h"],
+  [/^1\s*hours?$/i, "1h"],
+  [/^\d+\s*hours?$/i, "\u5C0F\u65F6"],
+  [/^weekly$/i, "\u5468"],
+  [/^7\s*days?$/i, "7d"],
+  [/^daily\s*pool$/i, "\u65E5\u6C60"],
+  [/^credits?$/i, "\u79EF\u5206"],
+  [/^total\s*credits?$/i, "\u5408\u8BA1"],
+  [/^extra\s*credits?$/i, "\u8D60\u989D"],
+  [/^额度/, "\u989D\u5EA6"],
+  [/^积分/, "\u79EF\u5206"],
+  [/^总积分$/, "\u79EF\u5206"],
+  [/^视频/i, "\u89C6\u9891"],
+  [/令牌/, "\u4EE4\u724C"]
+];
+function magpieProviderShort(provider) {
+  return PROVIDER_SHORT[provider] ?? provider;
+}
+function magpieWindowShort(name) {
+  for (const [re, short] of WINDOW_SHORT) if (re.test(name.trim())) return short;
+  return name.length > 5 ? name.slice(0, 4) + "\u2026" : name;
+}
+function isQuotaWindow(w) {
+  if (w["text"] === true) return false;
+  const balance = toNum(w["balance"]);
+  const limit = toNum(w["limit"]);
+  if (balance !== void 0 && limit === void 0) return false;
+  if (timeToMs(w["resetsAt"]) === void 0 && timeToMs(w["runsOutAt"]) === void 0) return false;
+  return true;
+}
+function parseMagpieWindow(raw) {
+  if (!isQuotaWindow(raw)) return void 0;
+  const remaining = toNum(raw["remaining"]);
+  const used = toNum(raw["used"]);
+  let usedPct;
+  if (remaining !== void 0) usedPct = 100 - remaining;
+  else if (used !== void 0) usedPct = used;
+  else return void 0;
+  usedPct = Math.max(0, Math.min(100, usedPct));
+  const resetMs = timeToMs(raw["resetsAt"]);
+  const runsOutMs = timeToMs(raw["runsOutAt"]);
+  const resetKind = resetMs !== void 0 ? "window" : runsOutMs !== void 0 ? "credits-forever" : "unknown";
+  return {
+    name: typeof raw["name"] === "string" ? raw["name"] : "?",
+    label: magpieWindowShort(typeof raw["name"] === "string" ? raw["name"] : "?"),
+    usedPct,
+    resetAt: resetMs ?? runsOutMs,
+    resetKind
+  };
+}
+function tightestWindow(windows) {
+  if (windows.length === 0) return void 0;
+  return [...windows].sort((a, b) => {
+    if (b.usedPct !== a.usedPct) return b.usedPct - a.usedPct;
+    const ra = a.resetAt ?? Number.POSITIVE_INFINITY;
+    const rb = b.resetAt ?? Number.POSITIVE_INFINITY;
+    return rb - ra;
+  })[0];
+}
+function parseQuotas(payload) {
+  const root = asRecord(payload);
+  const data = root?.["data"];
+  const accounts = [];
+  const noWindow = [];
+  if (!Array.isArray(data)) return { accounts, noWindow };
+  const seqByProvider = /* @__PURE__ */ new Map();
+  const entries = [];
+  for (const item of data) {
+    const rec2 = asRecord(item);
+    if (!rec2) continue;
+    const provider = typeof rec2["provider"] === "string" ? rec2["provider"] : "?";
+    const user = typeof rec2["user"] === "string" ? rec2["user"] : "";
+    entries.push({ rec: rec2, provider, user });
+  }
+  entries.sort((a, b) => a.provider.localeCompare(b.provider) || a.user.localeCompare(b.user));
+  for (const { rec: rec2, provider } of entries) {
+    const plan = typeof rec2["plan"] === "string" && rec2["plan"].trim() !== "" ? rec2["plan"] : void 0;
+    const rawWindows = Array.isArray(rec2["windows"]) ? rec2["windows"] : [];
+    const windows = [];
+    for (const w of rawWindows) {
+      const wr = asRecord(w);
+      if (!wr) continue;
+      const parsed = parseMagpieWindow(wr);
+      if (parsed) windows.push(parsed);
+    }
+    const short = magpieProviderShort(provider);
+    const count = seqByProvider.get(provider) ?? 0;
+    seqByProvider.set(provider, count + 1);
+    const n = count + 1;
+    const total = entries.filter((e) => e.provider === provider).length;
+    const label = total > 1 ? `${short}#${n}` : short;
+    if (windows.length === 0) {
+      noWindow.push({ provider, label: short });
+      continue;
+    }
+    accounts.push({ key: `${provider}#${n}`, provider, label, plan, windows });
+  }
+  return { accounts, noWindow };
+}
+function parseRoute(concurrencyPayload, modelID) {
+  const root = asRecord(concurrencyPayload);
+  const active = root && Array.isArray(root["active"]) ? root["active"] : [];
+  const activeGroups = [];
+  for (const item of active) {
+    const rec2 = asRecord(item);
+    if (!rec2) continue;
+    const m = typeof rec2["model"] === "string" ? rec2["model"] : "";
+    const p = typeof rec2["provider"] === "string" ? rec2["provider"] : void 0;
+    if (m === "" || !p) continue;
+    if (!activeGroups.some((g) => g.group === m && g.provider === p)) activeGroups.push({ group: m, provider: p });
+  }
+  if (!modelID) return { activeNow: false, activeGroups };
+  const candidates = /* @__PURE__ */ new Set([`group/${modelID}`, modelID]);
+  const mine = activeGroups.find((g) => candidates.has(g.group));
+  return {
+    provider: mine?.provider,
+    group: mine?.group ?? [...candidates].find((c) => activeGroups.some((g) => g.group === c)),
+    activeNow: mine !== void 0,
+    activeGroups
+  };
+}
+function parseMagpieSnapshot(input) {
+  const { accounts, noWindow } = parseQuotas(input.quotas);
+  const modelID = input.modelID;
+  const route = parseRoute(input.concurrency, modelID);
+  const observedAt = route.activeNow ? input.readAt : 0;
+  if (route.provider !== void 0) {
+    for (const a of accounts) {
+      if (a.provider === route.provider) a.active = true;
+    }
+  }
+  const limitRec = asRecord(input.limit);
+  const keyLimit = limitRec && typeof limitRec["key"] === "string" ? { key: limitRec["key"], limited: limitRec["limited"] === true } : void 0;
+  let exhausted = 0;
+  for (const a of accounts) {
+    const t = tightestWindow(a.windows);
+    if (t && t.usedPct >= 100) exhausted += 1;
+  }
+  const pool = { usable: accounts.length - exhausted, total: accounts.length, exhausted };
+  return {
+    accounts,
+    noWindowAccounts: noWindow.map((n) => n.label),
+    noWindowProviders: noWindow.map((n) => n.provider),
+    pool,
+    route: { provider: route.provider, group: route.group, activeNow: route.activeNow, observedAt },
+    activeGroups: route.activeGroups,
+    keyLimit,
+    readAt: input.readAt
+  };
+}
+
+// src/providers/magpie.ts
+var LOCAL_DEFAULT = "http://127.0.0.1:3425";
+var isMagpie = (p) => matchesAny(`${p.id ?? ""} ${p.name ?? ""}`, ["magpie"]) || matchesAny(p.baseURL ?? "", ["magpie"]) || (p.baseURL ?? "").includes(":3425");
+var preferWithBaseURL = (p) => typeof p.baseURL === "string" && p.baseURL !== "";
+function magpieStatsBase(baseURL) {
+  const raw = baseURL.trim();
+  if (raw === "") return `${LOCAL_DEFAULT}/v1`;
+  let s = raw.replace(/\/+$/, "");
+  s = s.replace(/^http:\/\/localhost(:\d+)?/i, (m) => m.replace(/localhost/i, "127.0.0.1"));
+  if (/\/v\d+$/.test(s)) return s;
+  return `${s}/v1`;
+}
+async function getMagpieJson(url, apiKey) {
+  return getJson(url, {
+    Authorization: `Bearer ${apiKey}`,
+    Accept: "application/json"
+  });
+}
+function mapStatusError(e) {
+  const msg = e instanceof Error ? e.message : String(e);
+  const m = /^HTTP (\d+)$/.exec(msg);
+  if (m) {
+    const code = Number(m[1]);
+    if (code === 401) return new Error("magpie \u7F51\u5173\u5BC6\u94A5\u65E0\u6548\u6216\u5DF2\u505C\u7528\uFF08HTTP 401\uFF09");
+    if (code === 403) return new Error("magpie \u5BC6\u94A5\u65E0\u6743\u8BFB\u53D6\u989D\u5EA6\uFF1Amagpie gateway-key quotas <id> on\uFF08HTTP 403\uFF09");
+    if (code === 404) return new Error("\u8BE5\u5730\u5740\u4E0D\u662F magpie \u7F51\u5173\uFF08HTTP 404\uFF09");
+  }
+  if (/fetch failed|ECONNREFUSED|ConnectionRefused/i.test(msg)) {
+    try {
+      return new Error(`\u672C\u673A magpie \u672A\u8FD0\u884C\uFF08${LOCAL_DEFAULT.replace("http://", "")}\uFF09\u6216\u7F51\u5173\u4E0D\u53EF\u8FBE`);
+    } catch {
+      return e instanceof Error ? e : new Error(msg);
+    }
+  }
+  return e instanceof Error ? e : new Error(msg);
+}
+async function fetchMagpie(p, ctx) {
+  if (!p.apiKey) throw new Error("magpie provider \u7F3A\u5C11 apiKey\uFF08\u672C\u5730\u7F51\u5173\u53EF\u5728\u914D\u7F6E\u91CC\u628A key \u586B\u6210 magpie\uFF09");
+  const statsBase = magpieStatsBase(p.baseURL ?? LOCAL_DEFAULT);
+  const readAt = Date.now();
+  const settled = await Promise.allSettled([
+    getMagpieJson(`${statsBase}/magpie/quotas?kept=1`, p.apiKey),
+    getMagpieJson(`${statsBase}/magpie/concurrency`, p.apiKey),
+    getMagpieJson(`${statsBase}/magpie/limit`, p.apiKey)
+  ]);
+  if (settled[0].status !== "fulfilled") throw mapStatusError(settled[0].reason);
+  const quotas = settled[0].value;
+  const concurrency = settled[1].status === "fulfilled" ? settled[1].value : void 0;
+  const limit = settled[2].status === "fulfilled" ? settled[2].value : void 0;
+  const group = ctx?.modelID ? configModelID(ctx.modelID) ?? ctx.modelID : void 0;
+  const snap = parseMagpieSnapshot({ quotas, concurrency, limit, modelID: group, readAt });
+  return {
+    magpie: snap,
+    windows: [],
+    extras: []
+  };
+}
+var magpieAdapter = {
+  id: "magpie",
+  label: "Magpie",
+  match: isMagpie,
+  prefer: preferWithBaseURL,
+  fetch: fetchMagpie
+};
+
 // src/parsers/minimax.ts
 function pickEntry(entries) {
   const byName = (pred) => entries.find((e) => pred(strField(e, "model_name") ?? ""));
@@ -1044,7 +1463,8 @@ var PROVIDERS = [
   minimaxAdapter,
   kimiAdapter,
   deepseekAdapter,
-  openCodeGoAdapter
+  openCodeGoAdapter,
+  magpieAdapter
 ];
 function nonEmpty(s) {
   return s != null && s.trim() !== "";
@@ -1055,10 +1475,14 @@ function adapterForProviderId(providerId) {
 function isSupportedProviderID(providerID) {
   return adapterForProviderId(providerID) !== void 0;
 }
-function fetchQuota(adapter, providers) {
-  const p = pickProvider(providers, adapter.match, adapter.prefer);
+function isMagpieEntry(p) {
+  return magpieAdapter.match(p);
+}
+function fetchQuota(adapter, providers, ctx) {
+  const pool = adapter.id === "magpie" ? providers : providers.filter((p2) => !magpieAdapter.match(p2));
+  const p = pickProvider(pool, adapter.match, adapter.prefer);
   if (!p) throw new Error(`\u672A\u627E\u5230 ${adapter.label} \u7684 provider \u914D\u7F6E\uFF08host provider \u5217\u8868\u91CC\u6CA1\u6709\u53EF\u5339\u914D\u6761\u76EE\uFF09`);
-  return adapter.fetch(p);
+  return adapter.fetch(p, ctx);
 }
 function usableEntry(adapter, p) {
   void adapter;
@@ -1358,11 +1782,14 @@ var UNLIMITED_GLYPH = "\u221E";
 // src/ui/panel.tsx
 var KV_NAMESPACE = "quota_switch";
 var FOLD_OPEN = "\u25BC ";
-var FOLD_SHUT = "\u25B6 ";
+var FOLD_SHUT = "\u25B8 ";
+var FOLD_SUB_OPEN = "\u25BE ";
+var FOLD_SUB_SHUT = "\u25B8 ";
 var SEP = "\u2500";
 function QuotaPanel(props) {
   const [panelWidth, setPanelWidth] = createSignal(DEFAULT_PANEL_WIDTH);
   const [open, setOpen] = createSignal(true);
+  const [l3Open, setL3Open] = createSignal(false);
   const [borderVisible, setBorderVisible] = createSignal(true);
   const [now, setNow] = createSignal(Date.now());
   let boxEl;
@@ -1383,6 +1810,7 @@ function QuotaPanel(props) {
     try {
       setOpen(props.kv.get(`${KV_NAMESPACE}.open`, true) !== false);
       setBorderVisible(props.kv.get(`${KV_NAMESPACE}.border`, true) !== false);
+      setL3Open(props.kv.get(`${KV_NAMESPACE}.magpie_l3`, false) === true);
     } catch {
     }
   };
@@ -1433,6 +1861,19 @@ function QuotaPanel(props) {
   const snap = () => props.snapshot();
   const quota = () => snap()?.quota;
   const headPct = () => {
+    const m = magpieSnap();
+    if (m) {
+      const routed = m.route.provider;
+      const alive = (w) => w.usedPct < 100;
+      if (routed) {
+        const perAccount = m.accounts.filter((a) => a.provider === routed).map((a) => a.windows.filter(alive).reduce((worst, w) => worst === void 0 || w.usedPct > worst ? w.usedPct : worst, void 0)).filter((x) => x !== void 0);
+        if (perAccount.length > 0) return Math.min(...perAccount);
+        return 0;
+      }
+      const all = m.accounts.flatMap((a) => a.windows.filter(alive));
+      if (all.length === 0) return 0;
+      return all.reduce((b, w) => w.usedPct > b ? w.usedPct : b, 0);
+    }
     for (const w of quota()?.windows ?? []) {
       if (w.usedPct !== void 0) return w.usedPct;
     }
@@ -1670,6 +2111,355 @@ function QuotaPanel(props) {
   };
   const headPad = () => spaces(gauge() - headPrefixW() - visualWidth(headClock()));
   const foldedPad = () => spaces(gauge() - headPrefixW() - visualWidth(foldedPct()));
+  const magpieSnap = () => {
+    const q = snap()?.quota;
+    if (!q) return void 0;
+    const m = q.magpie;
+    if (m === void 0 || m === null || typeof m !== "object") return void 0;
+    const cand = m;
+    return Array.isArray(cand.accounts) && Array.isArray(cand.noWindowAccounts) ? cand : void 0;
+  };
+  const magpieSorted = (m) => {
+    const bucket = (pct) => pct >= 30 ? 0 : pct >= 10 ? 1 : 2;
+    const routed = m.route.provider;
+    const top = m.accounts.filter((a) => a.provider === routed);
+    const rest = m.accounts.filter((a) => a.provider !== routed);
+    const byTight = (a) => {
+      const t = magpieTightest(a);
+      return t ? t.usedPct : 0;
+    };
+    const cmp = (a, b) => {
+      const ba = bucket(byTight(a));
+      const bb = bucket(byTight(b));
+      if (ba !== bb) return ba - bb;
+      return a.provider.localeCompare(b.provider) || a.label.localeCompare(b.label);
+    };
+    return [...top.sort((a, b) => byTight(b) - byTight(a)), ...rest.sort(cmp)];
+  };
+  const magpieTightest = (a) => {
+    if (a.windows.length === 0) return void 0;
+    return [...a.windows].sort((x, y) => {
+      if (y.usedPct !== x.usedPct) return y.usedPct - x.usedPct;
+      const rx = x.resetAt ?? Number.POSITIVE_INFINITY;
+      const ry = y.resetAt ?? Number.POSITIVE_INFINITY;
+      return ry - rx;
+    })[0];
+  };
+  const magpieHeadline = (m) => {
+    const routed = m.route.provider;
+    const alive = (w) => w.usedPct < 100;
+    const tightestOf = (a) => {
+      const cand = a.windows.filter(alive);
+      if (cand.length === 0) return void 0;
+      return cand.reduce((worst, w) => w.usedPct > worst.usedPct ? w : worst, cand[0]);
+    };
+    if (routed) {
+      const perAccount = m.accounts.filter((a) => a.provider === routed).map((a) => ({
+        label: a.label,
+        tight: tightestOf(a)
+      })).filter((x) => x.tight !== void 0);
+      if (perAccount.length > 0) {
+        const best = perAccount.reduce((b, x) => x.tight.usedPct < b.tight.usedPct ? x : b, perAccount[0]);
+        return `${best.label} ${formatPercentage(best.tight.usedPct)}`;
+      }
+      const label = m.accounts.find((a) => a.provider === routed)?.label;
+      if (label) return `${label} 0%`;
+      if (m.noWindowProviders.includes(routed)) return "\u65E0\u7A97\u53E3";
+      return "\u2014";
+    }
+    const all = m.accounts.flatMap((a) => a.windows.filter(alive));
+    if (all.length === 0) return "0%";
+    const tightest = all.reduce((b, w) => w.usedPct > b.usedPct ? w : b, all[0]);
+    return `\u6700\u7D27 ${formatPercentage(tightest.usedPct)}`;
+  };
+  const magpieBody = (m) => {
+    const rows = [];
+    rows.push((() => {
+      var _el$22 = _$createElement("text"), _el$23 = _$createElement("span");
+      _$insertNode(_el$22, _el$23);
+      _$insert(_el$23, () => `\u53EF\u7528 ${m.pool.usable}/${m.pool.total}`);
+      _$insert(_el$22, _$createComponent(Show, {
+        get when() {
+          return m.pool.exhausted > 0;
+        },
+        get children() {
+          var _el$24 = _$createElement("span");
+          _$insert(_el$24, () => ` \xB7 \u8017\u5C3D ${m.pool.exhausted}`);
+          _$effect((_$p) => _$setProp(_el$24, "style", {
+            fg: pal().error
+          }, _$p));
+          return _el$24;
+        }
+      }), null);
+      _$effect((_$p) => _$setProp(_el$23, "style", {
+        fg: m.pool.exhausted > 0 ? pal().warning : pal().success
+      }, _$p));
+      return _el$22;
+    })());
+    if (m.keyLimit?.limited === true) {
+      rows.push(_$createComponent(Notice, {
+        icon: "!",
+        get text() {
+          return `\u5BC6\u94A5 ${m.keyLimit.key} \u53D7\u9650`;
+        },
+        get fg() {
+          return pal().error;
+        }
+      }));
+    }
+    const routeLabel = m.route.provider ? `${magpieRouteModelLabel()} \xB7 ${m.route.provider}` : "\u8DEF\u7531\u5F85\u89C2\u6D4B";
+    rows.push((() => {
+      var _el$25 = _$createElement("text"), _el$26 = _$createElement("span");
+      _$insertNode(_el$25, _el$26);
+      _$insert(_el$26, () => truncateVisual(routeLabel, Math.max(1, gauge() - 2)));
+      _$insert(_el$25, _$createComponent(Show, {
+        get when() {
+          return m.route.activeNow;
+        },
+        get children() {
+          var _el$27 = _$createElement("span");
+          _$insertNode(_el$27, _$createTextNode(` \u25CF`));
+          _$effect((_$p) => _$setProp(_el$27, "style", {
+            fg: pal().accent
+          }, _$p));
+          return _el$27;
+        }
+      }), null);
+      _$effect((_$p) => _$setProp(_el$26, "style", {
+        fg: pal().info
+      }, _$p));
+      return _el$25;
+    })());
+    const routedAccounts = m.accounts.filter((a) => a.provider === m.route.provider);
+    const topWindows = routedAccounts.flatMap((a) => a.windows).sort((a, b) => b.usedPct - a.usedPct).slice(0, 2);
+    if (m.route.provider !== void 0 && topWindows.length === 0 && m.noWindowProviders.includes(m.route.provider)) {
+      rows.push(_$createComponent(Notice, {
+        icon: ">",
+        text: "\u65E0\u7A97\u53E3\uFF08\u6309\u91CF\u8BA1\u8D39\uFF1F\uFF09",
+        get fg() {
+          return pal().muted;
+        }
+      }));
+    }
+    for (const w of topWindows) {
+      rows.push(_$createComponent(MagpieWindowBlock, {
+        win: w,
+        get now() {
+          return now();
+        }
+      }));
+    }
+    for (const g of m.activeGroups ?? []) {
+      if (g.group === m.route.group || g.group === magpieRouteModelLabel()) continue;
+      const hasWindow = !m.noWindowProviders.includes(g.provider);
+      const line = `${g.group} \u2192 ${g.provider}${hasWindow ? "" : " \u65E0\u7A97\u53E3"}`;
+      rows.push((() => {
+        var _el$29 = _$createElement("text"), _el$30 = _$createElement("span");
+        _$insertNode(_el$29, _el$30);
+        _$insert(_el$30, () => truncateVisual(line, gauge()));
+        _$effect((_$p) => _$setProp(_el$30, "style", {
+          fg: pal().muted
+        }, _$p));
+        return _el$29;
+      })());
+    }
+    const l3 = magpieSorted(m);
+    const routedKeys = new Set(m.accounts.filter((a) => a.provider === m.route.provider).map((a) => a.key));
+    const l3Head = () => l3Open() ? `\u25BE \u8D26\u53F7 ${l3.length}` : `\u25B8 \u8D26\u53F7 ${magpieHeadline(m)}`;
+    const l3Tail = () => {
+      if (l3Open()) return m.noWindowAccounts.length > 0 ? `\xB7 \u65E0\u6570\u636E ${m.noWindowAccounts.length}` : "";
+      const others = Math.max(0, l3.length - 1);
+      return others > 0 ? `\xB7 \u53E6 ${others}` : "";
+    };
+    const l3TailBudget = () => {
+      const tail = l3Tail();
+      if (tail === "") return "";
+      const room = gauge() - visualWidth(l3Head()) - 1;
+      return room >= visualWidth(tail) ? ` ${tail}` : "";
+    };
+    rows.push((() => {
+      var _el$31 = _$createElement("text"), _el$32 = _$createElement("span"), _el$33 = _$createElement("span");
+      _$insertNode(_el$31, _el$32);
+      _$insertNode(_el$31, _el$33);
+      _$setProp(_el$31, "onMouseUp", toggleL3);
+      _$insert(_el$32, () => l3Open() ? FOLD_SUB_OPEN : FOLD_SUB_SHUT);
+      _$insert(_el$33, () => truncateVisual(l3Head(), gauge()));
+      _$insert(_el$31, _$createComponent(Show, {
+        get when() {
+          return l3TailBudget();
+        },
+        get children() {
+          var _el$34 = _$createElement("span");
+          _$insert(_el$34, l3TailBudget);
+          _$effect((_$p) => _$setProp(_el$34, "style", {
+            fg: pal().muted
+          }, _$p));
+          return _el$34;
+        }
+      }), null);
+      _$effect((_p$) => {
+        var _v$5 = {
+          fg: pal().muted
+        }, _v$6 = {
+          fg: pal().info
+        };
+        _v$5 !== _p$.e && (_p$.e = _$setProp(_el$32, "style", _v$5, _p$.e));
+        _v$6 !== _p$.t && (_p$.t = _$setProp(_el$33, "style", _v$6, _p$.t));
+        return _p$;
+      }, {
+        e: void 0,
+        t: void 0
+      });
+      return _el$31;
+    })());
+    if (l3Open()) {
+      const MAX = 12;
+      const top = l3.filter((a) => routedKeys.has(a.key));
+      const rest = l3.filter((a) => !routedKeys.has(a.key));
+      const all = [...top, ...rest];
+      const shown = all.slice(0, MAX);
+      for (const a of shown) {
+        const t = magpieTightest(a);
+        if (!t) continue;
+        const isRouted = routedKeys.has(a.key);
+        const mark = isRouted ? "\u25CF" : " ";
+        const name = truncateVisual(a.label, 8);
+        const wlabel = truncateVisual(t.label, 4);
+        const bar = progressBar(t.usedPct, 4);
+        const pctText = `${Math.round(t.usedPct)}%`.padStart(4);
+        rows.push((() => {
+          var _el$35 = _$createElement("text"), _el$36 = _$createElement("span"), _el$37 = _$createElement("span"), _el$38 = _$createElement("span"), _el$39 = _$createElement("span");
+          _$insertNode(_el$35, _el$36);
+          _$insertNode(_el$35, _el$37);
+          _$insertNode(_el$35, _el$38);
+          _$insertNode(_el$35, _el$39);
+          _$insert(_el$36, mark);
+          _$insert(_el$37, name);
+          _$insert(_el$38, " " + wlabel);
+          _$insert(_el$39, " " + bar + pctText);
+          _$effect((_p$) => {
+            var _v$7 = {
+              fg: isRouted ? pal().accent : pal().muted
+            }, _v$8 = {
+              fg: pal().info
+            }, _v$9 = {
+              fg: pal().muted
+            }, _v$0 = {
+              fg: quotaColor(t.usedPct, pal())
+            };
+            _v$7 !== _p$.e && (_p$.e = _$setProp(_el$36, "style", _v$7, _p$.e));
+            _v$8 !== _p$.t && (_p$.t = _$setProp(_el$37, "style", _v$8, _p$.t));
+            _v$9 !== _p$.a && (_p$.a = _$setProp(_el$38, "style", _v$9, _p$.a));
+            _v$0 !== _p$.o && (_p$.o = _$setProp(_el$39, "style", _v$0, _p$.o));
+            return _p$;
+          }, {
+            e: void 0,
+            t: void 0,
+            a: void 0,
+            o: void 0
+          });
+          return _el$35;
+        })());
+      }
+      const tail = all.length - shown.length;
+      if (tail > 0) rows.push(_$createComponent(Notice, {
+        icon: " ",
+        text: `\u2026\u53E6 ${tail} \u4E2A`,
+        get fg() {
+          return pal().muted;
+        }
+      }));
+    }
+    return rows;
+  };
+  const magpieRouteModelLabel = () => props.routeModelID?.() ?? "magpie";
+  const MagpieWindowBlock = (p) => {
+    const pct = () => p.win.usedPct;
+    const pctText = () => formatPercentage(pct());
+    const pctPad = () => " ".repeat(Math.max(BAR_GAP, PCT_WIDTH - visualWidth(pctText())));
+    const barWidth = () => Math.max(1, gauge() - BAR_BRACKETS - visualWidth(pctPad()) - visualWidth(pctText()));
+    const barFits = () => gauge() - BAR_BRACKETS - visualWidth(pctPad()) - visualWidth(pctText()) >= 1;
+    const resetAt = p.win.resetAt;
+    const countdown = () => {
+      if (resetAt === void 0) return "";
+      const diff = resetAt - p.now;
+      if (diff <= 0) return "";
+      return formatResetCountdown(resetAt, p.now);
+    };
+    const resetLine = () => {
+      if (p.win.resetKind === "credits-forever") return "\u79EF\u5206\u4F59\u989D \xB7 \u4E0D\u91CD\u7F6E";
+      if (resetAt === void 0) return "\u91CD\u7F6E: \u2014";
+      const c = countdown();
+      return c === "" ? "" : `\u91CD\u7F6E: ${c}`;
+    };
+    return [(() => {
+      var _el$40 = _$createElement("text"), _el$41 = _$createElement("span");
+      _$insertNode(_el$40, _el$41);
+      _$insert(_el$41, () => truncateVisual(p.win.label, Math.max(1, gauge())));
+      _$effect((_$p) => _$setProp(_el$41, "style", {
+        fg: pal().info
+      }, _$p));
+      return _el$40;
+    })(), _$createComponent(Show, {
+      get when() {
+        return barFits();
+      },
+      get fallback() {
+        return (() => {
+          var _el$47 = _$createElement("text"), _el$48 = _$createElement("span");
+          _$insertNode(_el$47, _el$48);
+          _$insert(_el$48, () => pctPad() + pctText());
+          _$effect((_$p) => _$setProp(_el$48, "style", {
+            fg: quotaColor(pct(), pal())
+          }, _$p));
+          return _el$47;
+        })();
+      },
+      get children() {
+        var _el$42 = _$createElement("text"), _el$43 = _$createElement("span"), _el$44 = _$createTextNode(`[`), _el$45 = _$createTextNode(`]`), _el$46 = _$createElement("span");
+        _$insertNode(_el$42, _el$43);
+        _$insertNode(_el$42, _el$46);
+        _$insertNode(_el$43, _el$44);
+        _$insertNode(_el$43, _el$45);
+        _$insert(_el$43, () => progressBar(pct(), barWidth()), _el$45);
+        _$insert(_el$46, () => pctPad() + pctText());
+        _$effect((_p$) => {
+          var _v$1 = {
+            fg: quotaColor(pct(), pal())
+          }, _v$10 = {
+            fg: pal().accent
+          };
+          _v$1 !== _p$.e && (_p$.e = _$setProp(_el$43, "style", _v$1, _p$.e));
+          _v$10 !== _p$.t && (_p$.t = _$setProp(_el$46, "style", _v$10, _p$.t));
+          return _p$;
+        }, {
+          e: void 0,
+          t: void 0
+        });
+        return _el$42;
+      }
+    }), _$createComponent(Show, {
+      get when() {
+        return resetLine() !== "";
+      },
+      get children() {
+        var _el$49 = _$createElement("text"), _el$50 = _$createElement("span");
+        _$insertNode(_el$49, _el$50);
+        _$insert(_el$50, () => truncateVisual(resetLine(), gauge()));
+        _$effect((_$p) => _$setProp(_el$50, "style", {
+          fg: pal().muted
+        }, _$p));
+        return _el$49;
+      }
+    })];
+  };
+  function toggleL3() {
+    setL3Open((prev) => {
+      const next = !prev;
+      persist("magpie_l3", next);
+      return next;
+    });
+  }
   const body = () => {
     const s = snap();
     if (!s) return _$createComponent(Notice, {
@@ -1679,6 +2469,21 @@ function QuotaPanel(props) {
         return pal().muted;
       }
     });
+    const m = magpieSnap();
+    if (m && s.ok) {
+      const rows2 = [];
+      if (s.stale === true && s.error) rows2.push(_$createComponent(Notice, {
+        icon: "!",
+        get text() {
+          return truncateVisual(s.error, gauge() - 2);
+        },
+        get fg() {
+          return pal().warning;
+        }
+      }));
+      const magRows = magpieBody(m);
+      return [rows2, magRows];
+    }
     if (s.detecting) return _$createComponent(Notice, {
       icon: ">",
       text: "\u63A2\u6D4B\u5F53\u524D provider\u2026",
@@ -1746,11 +2551,11 @@ function QuotaPanel(props) {
     return rows;
   };
   return (() => {
-    var _el$22 = _$createElement("box"), _el$23 = _$createElement("text"), _el$24 = _$createElement("span"), _el$25 = _$createElement("span");
-    _$insertNode(_el$22, _el$23);
+    var _el$51 = _$createElement("box"), _el$52 = _$createElement("text"), _el$53 = _$createElement("span"), _el$54 = _$createElement("span");
+    _$insertNode(_el$51, _el$52);
     var _ref$ = boxEl;
-    typeof _ref$ === "function" ? _$use(_ref$, _el$22) : boxEl = _el$22;
-    _$spread(_el$22, _$mergeProps(borderProps, {
+    typeof _ref$ === "function" ? _$use(_ref$, _el$51) : boxEl = _el$51;
+    _$spread(_el$51, _$mergeProps(borderProps, {
       "paddingTop": 0,
       "paddingBottom": 0,
       get paddingLeft() {
@@ -1763,77 +2568,77 @@ function QuotaPanel(props) {
       "gap": 0,
       "onSizeChange": measure
     }), true);
-    _$insertNode(_el$23, _el$24);
-    _$insertNode(_el$23, _el$25);
-    _$setProp(_el$23, "onMouseUp", toggle);
-    _$insert(_el$24, () => open() ? FOLD_OPEN : FOLD_SHUT);
-    _$insert(_el$25, headTitle);
-    _$insert(_el$23, _$createComponent(Show, {
+    _$insertNode(_el$52, _el$53);
+    _$insertNode(_el$52, _el$54);
+    _$setProp(_el$52, "onMouseUp", toggle);
+    _$insert(_el$53, () => open() ? FOLD_OPEN : FOLD_SHUT);
+    _$insert(_el$54, headTitle);
+    _$insert(_el$52, _$createComponent(Show, {
       get when() {
         return headMeta();
       },
       get children() {
-        var _el$26 = _$createElement("span");
-        _$insert(_el$26, headMeta);
-        _$effect((_$p) => _$setProp(_el$26, "style", {
+        var _el$55 = _$createElement("span");
+        _$insert(_el$55, headMeta);
+        _$effect((_$p) => _$setProp(_el$55, "style", {
           fg: dimColor(pal().muted, 0.6)
         }, _$p));
-        return _el$26;
+        return _el$55;
       }
     }), null);
-    _$insert(_el$23, _$createComponent(Show, {
+    _$insert(_el$52, _$createComponent(Show, {
       get when() {
         return _$memo(() => !!(open() && headClock()))() && headPad();
       },
       get children() {
-        var _el$27 = _$createElement("span");
-        _$insert(_el$27, () => headPad() + headClock());
-        _$effect((_$p) => _$setProp(_el$27, "style", {
-          fg: dimColor(pal().muted, 0.7)
+        var _el$56 = _$createElement("span");
+        _$insert(_el$56, () => headPad() + headClock());
+        _$effect((_$p) => _$setProp(_el$56, "style", {
+          fg: snap()?.stale === true ? pal().warning : dimColor(pal().muted, 0.7)
         }, _$p));
-        return _el$27;
+        return _el$56;
       }
     }), null);
-    _$insert(_el$23, _$createComponent(Show, {
+    _$insert(_el$52, _$createComponent(Show, {
       get when() {
         return _$memo(() => !!(!open() && foldedPct()))() && foldedPad();
       },
       get children() {
-        var _el$28 = _$createElement("span");
-        _$insert(_el$28, () => foldedPad() + foldedPct());
-        _$effect((_$p) => _$setProp(_el$28, "style", {
+        var _el$57 = _$createElement("span");
+        _$insert(_el$57, () => foldedPad() + foldedPct());
+        _$effect((_$p) => _$setProp(_el$57, "style", {
           fg: quotaColor(headPct() ?? 0, pal())
         }, _$p));
-        return _el$28;
+        return _el$57;
       }
     }), null);
-    _$insert(_el$22, _$createComponent(Show, {
+    _$insert(_el$51, _$createComponent(Show, {
       get when() {
         return open();
       },
       get children() {
         return [(() => {
-          var _el$29 = _$createElement("text");
-          _$insert(_el$29, sep);
-          _$effect((_$p) => _$setProp(_el$29, "fg", pal().muted, _$p));
-          return _el$29;
+          var _el$58 = _$createElement("text");
+          _$insert(_el$58, sep);
+          _$effect((_$p) => _$setProp(_el$58, "fg", pal().muted, _$p));
+          return _el$58;
         })(), _$memo(() => body())];
       }
     }), null);
     _$effect((_p$) => {
-      var _v$5 = {
+      var _v$11 = {
         fg: pal().muted
-      }, _v$6 = {
+      }, _v$12 = {
         fg: pal().primary
       };
-      _v$5 !== _p$.e && (_p$.e = _$setProp(_el$24, "style", _v$5, _p$.e));
-      _v$6 !== _p$.t && (_p$.t = _$setProp(_el$25, "style", _v$6, _p$.t));
+      _v$11 !== _p$.e && (_p$.e = _$setProp(_el$53, "style", _v$11, _p$.e));
+      _v$12 !== _p$.t && (_p$.t = _$setProp(_el$54, "style", _v$12, _p$.t));
       return _p$;
     }, {
       e: void 0,
       t: void 0
     });
-    return _el$22;
+    return _el$51;
   })();
   function toggle() {
     setOpen((prev) => {
@@ -1891,34 +2696,34 @@ function resolveKV(api) {
 }
 
 // main.ts
-var PLUGIN_VERSION = "0.1.1";
+var PLUGIN_VERSION = "0.2.0";
 var TRACE_ENABLED = process.env.OPENCODE_QUOTA_SWITCH_TRACE !== void 0 && process.env.OPENCODE_QUOTA_SWITCH_TRACE !== "";
 var TRACE_MAX_BYTES = 512 * 1024;
-var TRACE_FILE = path3.join(os3.homedir(), ".local", "state", "opencode", "quota-switch.log");
+var TRACE_FILE = path4.join(os4.homedir(), ".local", "state", "opencode", "quota-switch.log");
 function redactHome(s) {
-  const home = os3.homedir();
+  const home = os4.homedir();
   return home ? s.split(home).join("~") : s;
 }
 function trace(msg) {
   if (!TRACE_ENABLED) return;
   try {
-    fs3.mkdirSync(path3.dirname(TRACE_FILE), { recursive: true });
+    fs4.mkdirSync(path4.dirname(TRACE_FILE), { recursive: true });
     try {
-      fs3.chmodSync(TRACE_FILE, 384);
+      fs4.chmodSync(TRACE_FILE, 384);
     } catch {
     }
-    const fd = fs3.openSync(TRACE_FILE, "a", 384);
+    const fd = fs4.openSync(TRACE_FILE, "a", 384);
     try {
-      if (fs3.fstatSync(fd).size > TRACE_MAX_BYTES) {
-        fs3.ftruncateSync(fd, 0);
-        fs3.writeSync(fd, `[${(/* @__PURE__ */ new Date()).toISOString()}] (\u8D85\u8FC7 ${TRACE_MAX_BYTES}B\uFF0C\u65E5\u5FD7\u5DF2\u6E05\u7A7A)
+      if (fs4.fstatSync(fd).size > TRACE_MAX_BYTES) {
+        fs4.ftruncateSync(fd, 0);
+        fs4.writeSync(fd, `[${(/* @__PURE__ */ new Date()).toISOString()}] (\u8D85\u8FC7 ${TRACE_MAX_BYTES}B\uFF0C\u65E5\u5FD7\u5DF2\u6E05\u7A7A)
 `);
         return;
       }
-      fs3.writeSync(fd, `[${(/* @__PURE__ */ new Date()).toISOString()}] ${redactHome(msg)}
+      fs4.writeSync(fd, `[${(/* @__PURE__ */ new Date()).toISOString()}] ${redactHome(msg)}
 `);
     } finally {
-      fs3.closeSync(fd);
+      fs4.closeSync(fd);
     }
   } catch {
   }
@@ -1927,8 +2732,8 @@ trace(`=== \u6A21\u5757\u52A0\u8F7D (pid=${process.pid}) ===`);
 function authFileTraceSafe() {
   const raw = authFileTrace();
   const i = raw.indexOf("\u2192");
-  if (i < 0) return path3.basename(raw);
-  return `${path3.basename(raw.slice(0, i).trim())} ${raw.slice(i)}`;
+  if (i < 0) return path4.basename(raw);
+  return `${path4.basename(raw.slice(0, i).trim())} ${raw.slice(i)}`;
 }
 function readOptions(raw) {
   const num = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
@@ -1961,6 +2766,17 @@ function hostProviders(api) {
       const existing = merged.find((p) => p.id === entry.id);
       if (!existing) merged.push(entry);
       else if (!existing.apiKey) existing.apiKey = entry.apiKey;
+    }
+    for (const entry of configProviders()) {
+      if (!isMagpieEntry(entry)) continue;
+      const { models: _models, ...like } = entry;
+      void _models;
+      const existing = merged.find((p) => p.id === like.id);
+      if (!existing) merged.push(like);
+      else {
+        if (!existing.apiKey && like.apiKey) existing.apiKey = like.apiKey;
+        if (!existing.baseURL && like.baseURL) existing.baseURL = like.baseURL;
+      }
     }
     return merged;
   };
@@ -2104,6 +2920,8 @@ var tui = async (api, options) => {
     const [snapshot, setSnapshot] = createSignal2(null);
     const [title, setTitle] = createSignal2(opts.title ?? "\u5957\u9910\u7528\u91CF");
     let detectedProviderID;
+    let detectedModelID;
+    const magpieGroupSeen = /* @__PURE__ */ new Map();
     let unsupportedProviderID;
     let currentSessionID;
     let hasDetected = false;
@@ -2115,6 +2933,7 @@ var tui = async (api, options) => {
         const known = getProviders().map((p) => p.id).filter((x) => typeof x === "string" && x !== "");
         const r = await detectActiveProvider(api, { sessionID: currentSessionID, known });
         r.notes.forEach((n) => trace(`  \u63A2\u6D4B: ${n}`));
+        if (r.modelID !== void 0 && !unsupportedProviderID) detectedModelID = r.modelID;
         if (r.providerID === void 0) {
           trace(`\u63A2\u6D4B\u672A\u547D\u4E2D\uFF0C\u6CBF\u7528\u4E0A\u6B21\u7ED3\u679C ${detectedProviderID ?? "(\u65E0\uFF0C\u4ECD\u663E\u793A\u9ED8\u8BA4)"}`);
           return;
@@ -2196,7 +3015,7 @@ var tui = async (api, options) => {
         lastFetch = now;
         const mySeq = ++fetchSeq;
         try {
-          const quota = await fetchQuota(adapter, getProviders());
+          const quota = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID });
           if (mySeq !== fetchSeq) {
             trace(`\u4E22\u5F03\u8FC7\u671F\u54CD\u5E94 provider=${adapter.label} seq=${mySeq}/${fetchSeq}`);
             return true;
@@ -2204,10 +3023,21 @@ var tui = async (api, options) => {
           trace(`load \u6210\u529F provider=${adapter.label} windows=${quota.windows.length} extras=${quota.extras.length}`);
           setTitle(panelTitle2());
           setSnapshot({ provider: adapter.label, ok: true, quota, fetchedAt: now });
+          const mag = quota.magpie;
+          if (mag) {
+            for (const g of mag.activeGroups) magpieGroupSeen.set(g.group, { provider: g.provider, lastSeen: Date.now() });
+          }
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
           if (mySeq !== fetchSeq) {
             trace(`\u4E22\u5F03\u8FC7\u671F\u5931\u8D25 provider=${adapter.label} seq=${mySeq}/${fetchSeq} err=${msg}`);
+            return true;
+          }
+          const lastQuota = snapshot()?.quota;
+          const lastMagpie = lastQuota;
+          if (adapter.id === "magpie" && lastQuota && lastMagpie?.magpie) {
+            trace(`load \u5931\u8D25(\u4FDD\u7559\u4E0A\u6B21 magpie \u5FEB\u7167) provider=${adapter.label} err=${msg}`);
+            setSnapshot({ provider: adapter.label, ok: true, quota: lastQuota, fetchedAt: now, stale: true, error: msg });
             return true;
           }
           trace(`load \u5931\u8D25 provider=${adapter.label} err=${msg}`);
@@ -2241,7 +3071,8 @@ var tui = async (api, options) => {
           title,
           theme: api.theme,
           kv,
-          version: PLUGIN_VERSION
+          version: PLUGIN_VERSION,
+          routeModelID: () => detectedModelID
         });
       } catch (err) {
         trace(`render #${renderCount} THREW: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
@@ -2262,7 +3093,7 @@ var tui = async (api, options) => {
       void load2(true);
     });
     trace(`\u51C6\u5907\u6CE8\u518C\uFF0Ccandidates=${candidates().map((c) => c.id).join(",") || "(\u65E0)"}`);
-    trace(`\u51ED\u8BC1\u6765\u6E90 ${authFileTraceSafe()}`);
+    trace(`\u51ED\u8BC1\u6765\u6E90 ${authFileTraceSafe()} | ${configTrace()}`);
     trace(`\u5408\u5E76\u540E provider \u6761\u76EE: ${getProviders().map((p) => `${p.id}${p.baseURL ? "(\u6709baseURL)" : ""}`).join(",") || "(\u65E0)"}`);
     const dataNS = asRecord2(asRecord2(api)?.data);
     const dataOn = dataNS?.on;
@@ -2279,11 +3110,14 @@ var tui = async (api, options) => {
       void (async () => {
         if (stopped) return;
         const before = detectedProviderID;
+        const beforeModel = detectedModelID;
         const wasUnsupported = unsupportedProviderID !== void 0;
         await refreshActiveProvider();
         if (stopped) return;
-        if (detectedProviderID !== before || wasUnsupported && !unsupportedProviderID) {
+        const modelChanged = detectedModelID !== void 0 && detectedModelID !== beforeModel;
+        if (detectedProviderID !== before || modelChanged || wasUnsupported && !unsupportedProviderID) {
           setTitle(panelTitle2());
+          if (modelChanged) fetchSeq += 1;
           if (!load2(true, { providerID: detectedProviderID })) {
             trace("watchTimer\uFF1A\u672C\u6B21 load \u88AB\u8DF3\u8FC7\uFF0C\u6392\u4E00\u8F6E\u91CD\u8BD5");
             scheduleRetry2();
@@ -2300,14 +3134,14 @@ var tui = async (api, options) => {
       offRefresh();
       offs.forEach((off) => off());
     };
-    for (const [obj, path4] of [
+    for (const [obj, path5] of [
       [api, "api.lifecycle.onDispose"],
       [asRecord2(api)?.app, "api.app.onDispose"],
       [asRecord2(api)?.renderer, "api.renderer.onDispose"]
     ]) {
       const fn = obj?.onDispose;
       if (typeof fn === "function") {
-        guard(path4, () => fn.call(obj, dispose));
+        guard(path5, () => fn.call(obj, dispose));
         break;
       }
     }

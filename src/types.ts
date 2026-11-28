@@ -43,6 +43,67 @@ export type QuotaSnapshot = {
    * 所以面板显示中性提示而不是红色报错；有上一次可保持的数据时则保持不动，不显示此提示。
    */
   unsupported?: string
+  /**
+   * magpie 失败降级（design D11）：本次刷新失败但保留了上次的快照数据。
+   * 面板据此把头部时钟转 warning 色并加错误行——数据是旧的这件事必须可见。
+   */
+  stale?: boolean
+}
+
+// ---------------------------------------------------------------------------
+// magpie 网关快照：独立契约，不动上面冻结的 QuotaSnapshot（单账号形状 + 已用% 语义由
+// 各 adapter 自己保证；magpie 是「一个网关聚合多账号」的另一种形状，硬塞进 windows/
+// extras 会把两边渲染逻辑搅在一起）。渲染层据此走 MagpiePanel 分支。
+// ---------------------------------------------------------------------------
+
+/** magpie 账号的额度窗口。usedPct 已换算成全站统一的已用% 口径（= 100 − remaining） */
+export type MagpieWindow = {
+  /** 网关原始窗口名（如 "5 hours" / "Daily pool"） */
+  name: string
+  /** ≤5 列短名（"5h" / "周" / "日池" / "积分"），供窄侧栏行 */
+  label: string
+  /** 已用百分比 0-100（clamp 后） */
+  usedPct: number
+  /** 重置/失效时刻（epoch ms）。resetsAt 优先，缺了用 runsOutAt */
+  resetAt?: number
+  /**
+   * window = 会重置的配额窗口（有 resetsAt）；
+   * credits-forever = 不重置的余额/赠额（只有 runsOutAt）；
+   * unknown = 两个时间字段都没有（如实显示，不编重置时间）
+   */
+  resetKind: "window" | "credits-forever" | "unknown"
+}
+
+/** magpie 上游订阅账号（同 provider 多账号用 #n 判别，绝不渲染 user 原值） */
+export type MagpieAccount = {
+  /** 稳定唯一键：provider + "#" + 序号 */
+  key: string
+  /** 上游 provider id（如 zcode / workbuddy / raccoon）——路由归因的 join 键 */
+  provider: string
+  /** 展示短名（如 ZCode / WBuddy#1 / 小浣熊#2） */
+  label: string
+  plan?: string
+  windows: MagpieWindow[]
+  /** 路由观测命中该 provider（最近一次 concurrency 快照里有本组的在途请求） */
+  active?: boolean
+}
+
+export type MagpieSnapshot = {
+  /** 有配额窗口的账号（零窗口条目在 noWindowAccounts，不进列表） */
+  accounts: MagpieAccount[]
+  /** 有条目但零配额窗口的账号短名（排障信号：凭证过期/上游不暴露额度） */
+  noWindowAccounts: string[]
+  /** 上面对应的 provider id（供路由 join 判断） */
+  noWindowProviders: string[]
+  /** 池健康：usable = total − exhausted（最紧窗口已用≥100% 的账号数） */
+  pool: { usable: number; total: number; exhausted: number }
+  /** 路由观测。provider=undefined 表示还没观测到过；activeNow=本次快照里有在途；group=当前组的网关模型 id */
+  route: { provider?: string; group?: string; activeNow: boolean; observedAt: number }
+  /** 本次快照里全部有在途请求的组（多模型观测，活跃组行用） */
+  activeGroups: Array<{ group: string; provider: string }>
+  /** 网关密钥限额（limit 端点；失败为 undefined） */
+  keyLimit?: { key: string; limited: boolean }
+  readAt: number
 }
 
 /** 宿主 provider 条目的最小形状（运行时逐字段收窄，不信任 SDK 类型） */
@@ -52,3 +113,6 @@ export type ProviderLike = {
   baseURL?: string
   apiKey?: string
 }
+
+/** fetchQuota 的可选上下文。modelID = 宿主当前模型的 modelID（magpie 路由 join 用） */
+export type FetchCtx = { modelID?: string }

@@ -10,34 +10,40 @@
 // 保留它只会让人以为宿主还有这个 API。凭证实际由 authfile.ts 从 auth.json 读出 ProviderLike[] 传入。
 
 import { pickProvider } from "../http.js"
-import type { ProviderLike, ProviderQuota } from "../types.js"
+import type { FetchCtx, ProviderLike, ProviderQuota } from "../types.js"
 import { deepseekAdapter } from "./deepseek.js"
 import { glmAdapter } from "./glm.js"
 import { kimiAdapter } from "./kimi.js"
+import { magpieAdapter } from "./magpie.js"
 import { minimaxAdapter } from "./minimax.js"
 import { openCodeGoAdapter } from "./opencode-go.js"
 
 export type ProviderAdapter = {
-  /** stable id, e.g. "glm" | "minimax" | "kimi" | "deepseek" | "opencode-go" */
+  /** stable id, e.g. "glm" | "minimax" | "kimi" | "deepseek" | "opencode-go" | "magpie" */
   id: string
-  /** display name, e.g. "GLM" | "MiniMax" | "Kimi" | "DeepSeek" | "OpenCode Go" */
+  /** display name, e.g. "GLM" | "MiniMax" | "Kimi" | "DeepSeek" | "OpenCode Go" | "Magpie" */
   label: string
   /** does this host provider entry belong to this adapter? */
   match: (p: ProviderLike) => boolean
   /** optional tie-breaker when several entries match (prefer this one) */
   prefer?: (p: ProviderLike) => boolean
-  fetch: (p: ProviderLike) => Promise<ProviderQuota>
+  /**
+   * ctx.modelID：宿主当前模型的 modelID（仅 magpie 消费，用于路由组 join；
+   * 五家忽略第二参，零改动）。
+   */
+  fetch: (p: ProviderLike, ctx?: FetchCtx) => Promise<ProviderQuota>
 }
 
-export { deepseekAdapter, glmAdapter, kimiAdapter, minimaxAdapter, openCodeGoAdapter }
+export { deepseekAdapter, glmAdapter, kimiAdapter, magpieAdapter, minimaxAdapter, openCodeGoAdapter }
 
-/** 面板展示顺序：GLM、MiniMax、Kimi、DeepSeek、OpenCode Go */
+/** 面板展示顺序：GLM、MiniMax、Kimi、DeepSeek、OpenCode Go、Magpie（聚合型放最后） */
 export const PROVIDERS: readonly ProviderAdapter[] = [
   glmAdapter,
   minimaxAdapter,
   kimiAdapter,
   deepseekAdapter,
   openCodeGoAdapter,
+  magpieAdapter,
 ]
 
 function nonEmpty(s: string | undefined): boolean {
@@ -62,11 +68,19 @@ export function isSupportedProviderID(providerID: string): boolean {
   return adapterForProviderId(providerID) !== undefined
 }
 
+/** 该 provider 条目是否会被 magpie adapter 认领（pickProvider 排除谓词用） */
+export function isMagpieEntry(p: ProviderLike): boolean {
+  return magpieAdapter.match(p)
+}
+
 /** 挑出最合适的宿主 provider 条目并抓取配额；没有匹配条目时抛中文错误由 UI 展示 */
-export function fetchQuota(adapter: ProviderAdapter, providers: readonly ProviderLike[]): Promise<ProviderQuota> {
-  const p = pickProvider(providers, adapter.match, adapter.prefer)
+export function fetchQuota(adapter: ProviderAdapter, providers: readonly ProviderLike[], ctx?: FetchCtx): Promise<ProviderQuota> {
+  // magpie 条目不参与五家厂商挑选（R6）：有人把 magpie 的 name 写成含「zhipu」等字样时，
+  // 厂商 adapter 的 match 可能按 name 选中它，拿网关 key 去打厂商接口必然失败。
+  const pool = adapter.id === "magpie" ? providers : providers.filter((p) => !magpieAdapter.match(p))
+  const p = pickProvider(pool, adapter.match, adapter.prefer)
   if (!p) throw new Error(`未找到 ${adapter.label} 的 provider 配置（host provider 列表里没有可匹配条目）`)
-  return adapter.fetch(p)
+  return adapter.fetch(p, ctx)
 }
 
 /**

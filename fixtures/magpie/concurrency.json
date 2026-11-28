@@ -1,0 +1,43 @@
+{
+ "active": [
+  {
+   "id": 2343,
+   "agent": "opencode",
+   "model": "group/tier-max",
+   "provider": "zhipu",
+   "session": "ses_ddf9***",
+   "started": "2026-11-28T20:28:24.118471+08:00",
+   "ms": 17443,
+   "phase": "upstream",
+   "route": 1795829649713
+  },
+  {
+   "id": 2344,
+   "agent": "opencode",
+   "model": "group/tier-fast",
+   "provider": "zcode",
+   "session": "ses_de93***",
+   "started": "2026-11-28T20:28:24.91453+08:00",
+   "ms": 16647,
+   "phase": "upstream",
+   "route": 1795829649712
+  }
+ ],
+ "data": {
+  "zcode@***": {
+   "busy": 1,
+   "waiting": 0,
+   "limit": 3
+  },
+  "zhipu@***": {
+   "busy": 1,
+   "waiting": 0,
+   "limit": 0
+  }
+ },
+ "keys": {},
+ "object": "concurrency",
+ "requests": 2,
+ "tools": 0,
+ "waiting": 0
+}

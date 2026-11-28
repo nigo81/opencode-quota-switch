@@ -1,0 +1,777 @@
+{
+ "data": [
+  {
+   "provider": "zcode",
+   "name": "ZCode",
+   "kind": "subscription",
+   "plan": "GLM Coding Max",
+   "user": "u1",
+   "windows": [
+    {
+     "name": "5 hours",
+     "used": 6,
+     "remaining": 94,
+     "resetsAt": "2026-11-28T15:45:47.702Z",
+     "holds": {
+      "tokens": 29776638,
+      "cost": 17.04988768637501,
+      "priced": true,
+      "used": 8,
+      "since": "2026-11-28T03:32:19.935Z",
+      "prevAt": "2026-11-28T13:37:59.184383+08:00"
+     }
+    },
+    {
+     "name": "Weekly",
+     "used": 49,
+     "remaining": 51,
+     "resetsAt": "2026-12-03T05:07:20.978Z",
+     "holds": {
+      "tokens": 6621814,
+      "priced": false,
+      "used": 49,
+      "since": "2026-11-26T05:07:20.978Z"
+     }
+    },
+    {
+     "name": "GLM-5.3-Flash-Trial · ZCODE WEEKEND BUILD",
+     "used": 49.857617,
+     "remaining": 50.142383,
+     "resetsAt": "2026-11-30T01:00:00Z",
+     "display": "149572851 / 300000000",
+     "amount": 149572851,
+     "limit": 300000000,
+     "holds": {
+      "tokens": 4558487,
+      "priced": false,
+      "used": 49.857617,
+      "since": "2026-11-27T11:54:14Z"
+     }
+    },
+    {
+     "name": "MCP · Month",
+     "used": 3.375,
+     "remaining": 96.625,
+     "resetsAt": "2026-12-04T15:59:17.979Z",
+     "display": "135 / 4000",
+     "amount": 135,
+     "limit": 4000
+    }
+   ],
+   "readAt": "2026-11-28T20:28:02.44141+08:00",
+   "until": "2027-05-03T16:00:00Z",
+   "renew": "auto",
+   "resets": {
+    "count": 1,
+    "until": "2026-12-27T15:59:59Z",
+    "byWindow": true,
+    "weekly": 1,
+    "each": [
+     {
+      "until": "2026-12-27T15:59:59Z",
+      "window": "weekly"
+     }
+    ]
+   },
+   "alias": "Zhipu GLM",
+   "seat": "Zhipu GLM"
+  },
+  {
+   "provider": "workbuddy",
+   "name": "WorkBuddy",
+   "kind": "subscription",
+   "plan": "Free plan",
+   "user": "u2",
+   "windows": [
+    {
+     "name": "Credits",
+     "used": 100,
+     "remaining": 0,
+     "resetsAt": "2026-11-30T15:59:59Z",
+     "display": "500 / 500",
+     "amount": 500,
+     "limit": 500,
+     "unit": "credits"
+    },
+    {
+     "name": "Extra credits",
+     "used": 28.347146724184782,
+     "remaining": 71.65285327581522,
+     "display": "834.54 / 2944",
+     "amount": 834.53999956,
+     "limit": 2944,
+     "unit": "credits",
+     "runsOutAt": "2026-12-19T10:47:52Z",
+     "runsOut": 665.46000044
+    },
+    {
+     "name": "Total credits",
+     "used": 38.7497096271777,
+     "remaining": 61.2502903728223,
+     "resetsAt": "2026-11-30T15:59:59Z",
+     "display": "1334.54 / 3444",
+     "amount": 1334.53999956,
+     "limit": 3444,
+     "unit": "credits",
+     "runsOutAt": "2026-12-19T10:47:52Z",
+     "runsOut": 665.46000044,
+     "holdsWhy": "log"
+    }
+   ],
+   "readAt": "2026-11-28T20:28:03.29635+08:00"
+  },
+  {
+   "provider": "workbuddy",
+   "name": "WorkBuddy",
+   "kind": "subscription",
+   "plan": "Free plan",
+   "user": "u3",
+   "windows": [
+    {
+     "name": "Credits",
+     "used": 100,
+     "remaining": 0,
+     "resetsAt": "2026-11-30T15:59:59Z",
+     "display": "500 / 500",
+     "amount": 500,
+     "limit": 500,
+     "unit": "credits"
+    },
+    {
+     "name": "Extra credits",
+     "used": 8.691428934505664,
+     "remaining": 91.30857106549433,
+     "display": "2708.51 / 31163",
+     "amount": 2708.50999886,
+     "limit": 31163,
+     "unit": "credits",
+     "runsOutAt": "2026-12-27T16:00:34Z",
+     "runsOut": 50.7
+    },
+    {
+     "name": "Total credits",
+     "used": 10.13331016915643,
+     "remaining": 89.86668983084357,
+     "resetsAt": "2026-11-30T15:59:59Z",
+     "display": "3208.51 / 31663",
+     "amount": 3208.50999886,
+     "limit": 31663,
+     "unit": "credits",
+     "runsOutAt": "2026-12-27T16:00:34Z",
+     "runsOut": 50.7,
+     "holdsWhy": "log"
+    }
+   ],
+   "readAt": "2026-11-28T20:28:04.056174+08:00"
+  },
+  {
+   "provider": "workbuddy",
+   "name": "WorkBuddy",
+   "kind": "subscription",
+   "plan": "Free plan",
+   "user": "u4",
+   "windows": [
+    {
+     "name": "Credits",
+     "used": 100,
+     "remaining": 0,
+     "resetsAt": "2026-11-30T15:59:59Z",
+     "display": "500 / 500",
+     "amount": 500,
+     "limit": 500,
+     "unit": "credits"
+    },
+    {
+     "name": "Extra credits",
+     "used": 30.553994917107993,
+     "remaining": 69.44600508289201,
+     "display": "1326.96 / 4343",
+     "amount": 1326.95999925,
+     "limit": 4343,
+     "unit": "credits",
+     "runsOutAt": "2026-12-27T01:01:15Z",
+     "runsOut": 100
+    },
+    {
+     "name": "Total credits",
+     "used": 37.72372494837911,
+     "remaining": 62.27627505162089,
+     "resetsAt": "2026-11-30T15:59:59Z",
+     "display": "1826.96 / 4843",
+     "amount": 1826.95999925,
+     "limit": 4843,
+     "unit": "credits",
+     "runsOutAt": "2026-12-27T01:01:15Z",
+     "runsOut": 100,
+     "holdsWhy": "log"
+    }
+   ],
+   "readAt": "2026-11-28T20:28:03.383547+08:00"
+  },
+  {
+   "provider": "workbuddy-ai",
+   "name": "WorkBuddy AI",
+   "kind": "subscription",
+   "plan": "Free plan",
+   "user": "u5",
+   "windows": [
+    {
+     "name": "Credits",
+     "used": 52.89,
+     "remaining": 47.11,
+     "resetsAt": "2026-11-30T15:59:59Z",
+     "display": "52.89 / 100",
+     "amount": 52.89,
+     "limit": 100,
+     "unit": "credits"
+    },
+    {
+     "name": "Extra credits",
+     "used": 0,
+     "remaining": 100,
+     "display": "0 / 280",
+     "limit": 280,
+     "unit": "credits",
+     "runsOutAt": "2026-12-09T06:51:44Z",
+     "runsOut": 250
+    },
+    {
+     "name": "Total credits",
+     "used": 13.91842105263158,
+     "remaining": 86.08157894736843,
+     "resetsAt": "2026-11-30T15:59:59Z",
+     "display": "52.89 / 380",
+     "amount": 52.89,
+     "limit": 380,
+     "unit": "credits",
+     "runsOutAt": "2026-12-09T06:51:44Z",
+     "runsOut": 250,
+     "holdsWhy": "log"
+    }
+   ],
+   "readAt": "2026-11-28T20:28:02.663264+08:00"
+  },
+  {
+   "provider": "qwenwork",
+   "name": "QwenWork",
+   "kind": "subscription",
+   "plan": "个人免费版",
+   "user": "u6",
+   "windows": [],
+   "balance": "400 credits (monthly 100 · long-term 300)",
+   "readAt": "2026-11-28T20:28:02.133589+08:00",
+   "alias": "nigo"
+  },
+  {
+   "provider": "minimax-code",
+   "name": "MiniMax Code",
+   "kind": "subscription",
+   "plan": "TokenPlanUltra-年度会员",
+   "user": "u7",
+   "windows": [
+    {
+     "name": "4 hours",
+     "used": 0,
+     "remaining": 100,
+     "resetsAt": "2026-11-28T16:00:00Z"
+    },
+    {
+     "name": "7 days",
+     "used": 0,
+     "remaining": 100,
+     "display": "Unlimited",
+     "text": true
+    },
+    {
+     "name": "Video · 24 hours",
+     "used": 0,
+     "remaining": 100,
+     "resetsAt": "2026-11-28T16:00:00Z",
+     "limit": 5,
+     "unit": "videos"
+    },
+    {
+     "name": "Video · 7 days",
+     "used": 0,
+     "remaining": 100,
+     "resetsAt": "2026-11-29T16:00:00Z",
+     "limit": 35,
+     "unit": "videos"
+    },
+    {
+     "name": "Credits",
+     "used": 11.464786853685359,
+     "remaining": 88.53521314631465,
+     "display": "166743.86 / 1454400",
+     "amount": 166743.86,
+     "limit": 1454400,
+     "unit": "credits",
+     "runsOutAt": "2026-11-28T16:00:00Z",
+     "runsOut": 400
+    }
+   ],
+   "balance": "811656.14 credits",
+   "readAt": "2026-11-28T20:28:03.3513+08:00",
+   "until": "2027-09-29T16:00:00Z"
+  },
+  {
+   "provider": "opencode-zen-free",
+   "name": "OpenCode Zen Free",
+   "kind": "subscription",
+   "plan": "OpenCode Zen Free",
+   "user": "u8",
+   "windows": []
+  },
+  {
+   "provider": "raccoon",
+   "name": "商汤小浣熊",
+   "kind": "subscription",
+   "plan": "Free",
+   "user": "u9",
+   "windows": [
+    {
+     "name": "Daily pool",
+     "used": 98.04761904761905,
+     "remaining": 1.952380952380949,
+     "display": "2059 / 2100",
+     "amount": 2059,
+     "limit": 2100,
+     "unit": "credits",
+     "runsOutAt": "2026-11-30T15:59:59Z",
+     "runsOut": 41,
+     "holdsWhy": "clock"
+    },
+    {
+     "name": "Credits",
+     "used": 23.12,
+     "remaining": 76.88,
+     "display": "1734 / 7500",
+     "amount": 1734,
+     "limit": 7500,
+     "unit": "credits",
+     "runsOutAt": "2026-11-30T15:59:59Z",
+     "runsOut": 300
+    }
+   ],
+   "readAt": "2026-11-28T20:28:02.149462+08:00",
+   "alias": "180****2071"
+  },
+  {
+   "provider": "raccoon",
+   "name": "商汤小浣熊",
+   "kind": "subscription",
+   "plan": "Free",
+   "user": "u9",
+   "windows": [
+    {
+     "name": "Daily pool",
+     "used": 85.42857142857143,
+     "remaining": 14.57142857142857,
+     "display": "1794 / 2100",
+     "amount": 1794,
+     "limit": 2100,
+     "unit": "credits",
+     "runsOutAt": "2026-11-30T15:59:59Z",
+     "runsOut": 300,
+     "holdsWhy": "clock"
+    },
+    {
+     "name": "Credits",
+     "used": 15.92,
+     "remaining": 84.08,
+     "display": "1194 / 7500",
+     "amount": 1194,
+     "limit": 7500,
+     "unit": "credits",
+     "runsOutAt": "2026-11-30T15:59:59Z",
+     "runsOut": 300
+    }
+   ],
+   "readAt": "2026-11-28T20:28:02.144444+08:00",
+   "alias": "yun"
+  },
+  {
+   "provider": "raccoon",
+   "name": "商汤小浣熊",
+   "kind": "subscription",
+   "plan": "Free",
+   "user": "u9",
+   "windows": [
+    {
+     "name": "Daily pool",
+     "used": 85.23809523809524,
+     "remaining": 14.76190476190476,
+     "display": "1790 / 2100",
+     "amount": 1790,
+     "limit": 2100,
+     "unit": "credits",
+     "runsOutAt": "2026-11-30T15:59:59Z",
+     "runsOut": 300,
+     "holdsWhy": "clock"
+    },
+    {
+     "name": "Credits",
+     "used": 15.866666666666667,
+     "remaining": 84.13333333333333,
+     "display": "1190 / 7500",
+     "amount": 1190,
+     "limit": 7500,
+     "unit": "credits",
+     "runsOutAt": "2026-11-30T15:59:59Z",
+     "runsOut": 300
+    }
+   ],
+   "readAt": "2026-11-28T20:28:02.131741+08:00",
+   "alias": "190****5358"
+  },
+  {
+   "provider": "trae-cn",
+   "name": "Trae CN",
+   "kind": "subscription",
+   "plan": "Credits",
+   "user": "u10",
+   "windows": [
+    {
+     "name": "Credits",
+     "used": 0.012666666666666666,
+     "remaining": 99.98733333333334,
+     "resetsAt": "2026-11-30T15:59:59Z",
+     "amount": 0.11,
+     "limit": 900,
+     "unit": "credits",
+     "runsOutAt": "2026-11-30T15:59:59Z",
+     "runsOut": 499.89,
+     "holdsWhy": "low"
+    }
+   ],
+   "readAt": "2026-11-28T20:28:02.043104+08:00"
+  },
+  {
+   "provider": "doubaowork",
+   "name": "豆包工作 Doubao Work",
+   "kind": "subscription",
+   "user": "u11",
+   "windows": [],
+   "alias": "用户2835160391"
+  },
+  {
+   "provider": "codearts",
+   "name": "CodeArts",
+   "kind": "subscription",
+   "plan": "体验版",
+   "user": "u12",
+   "windows": [
+    {
+     "name": "总积分",
+     "used": 20.563043478260873,
+     "remaining": 79.43695652173912,
+     "resetsAt": "2026-12-24T16:00:00Z",
+     "display": "946 / 4600",
+     "amount": 945.9000000000001,
+     "limit": 4600,
+     "unit": "credits",
+     "holdsWhy": "clock"
+    },
+    {
+     "name": "基础积分包",
+     "used": 0,
+     "remaining": 100,
+     "resetsAt": "2026-12-24T16:00:00Z",
+     "display": "0 / 500",
+     "limit": 500,
+     "unit": "credits"
+    },
+    {
+     "name": "赠送积分包",
+     "used": 23.070731707317073,
+     "remaining": 76.92926829268293,
+     "display": "946 / 4100",
+     "amount": 945.9000000000001,
+     "limit": 4100,
+     "unit": "credits"
+    }
+   ],
+   "readAt": "2026-11-28T20:28:02.153399+08:00",
+   "alias": "151****8553"
+  },
+  {
+   "provider": "codearts",
+   "name": "CodeArts",
+   "kind": "subscription",
+   "plan": "体验版",
+   "user": "u12",
+   "windows": [
+    {
+     "name": "总积分",
+     "used": 45.55130434782609,
+     "remaining": 54.44869565217391,
+     "resetsAt": "2026-12-24T16:00:00Z",
+     "display": "2095 / 4600",
+     "amount": 2095.36,
+     "limit": 4600,
+     "unit": "credits",
+     "holdsWhy": "clock"
+    },
+    {
+     "name": "基础积分包",
+     "used": 0,
+     "remaining": 100,
+     "resetsAt": "2026-12-24T16:00:00Z",
+     "display": "0 / 500",
+     "limit": 500,
+     "unit": "credits"
+    },
+    {
+     "name": "赠送积分包",
+     "used": 51.10634146341463,
+     "remaining": 48.89365853658537,
+     "display": "2095 / 4100",
+     "amount": 2095.3599999999997,
+     "limit": 4100,
+     "unit": "credits"
+    }
+   ],
+   "readAt": "2026-11-28T20:28:02.207819+08:00",
+   "alias": "190****5358"
+  },
+  {
+   "provider": "codearts",
+   "name": "CodeArts",
+   "kind": "subscription",
+   "plan": "体验版",
+   "user": "u13",
+   "windows": [
+    {
+     "name": "总积分",
+     "used": 24.67152173913043,
+     "remaining": 75.32847826086957,
+     "resetsAt": "2026-12-24T16:00:00Z",
+     "display": "1135 / 4600 · 6 即将过期",
+     "amount": 1134.8899999999999,
+     "limit": 4600,
+     "unit": "credits",
+     "runsOutAt": "2026-11-28T16:01:10.559Z",
+     "runsOut": 5.7,
+     "holdsWhy": "clock"
+    },
+    {
+     "name": "基础积分包",
+     "used": 0,
+     "remaining": 100,
+     "resetsAt": "2026-12-24T16:00:00Z",
+     "display": "0 / 500",
+     "limit": 500,
+     "unit": "credits"
+    },
+    {
+     "name": "赠送积分包",
+     "used": 27.680243902439024,
+     "remaining": 72.31975609756097,
+     "display": "1135 / 4100 · 6 即将过期",
+     "amount": 1134.8899999999999,
+     "limit": 4100,
+     "unit": "credits",
+     "runsOutAt": "2026-11-28T16:01:10.559Z",
+     "runsOut": 5.7
+    }
+   ],
+   "readAt": "2026-11-28T20:28:02.151842+08:00",
+   "alias": "180****2071"
+  },
+  {
+   "provider": "cloudflare-workers-ai",
+   "name": "Cloudflare Workers AI",
+   "kind": "subscription",
+   "plan": "Workers Free / Paid (confirm in the dashboard)",
+   "user": "u14",
+   "windows": [
+    {
+     "name": "Neurons/day (free allowance)",
+     "used": 0,
+     "remaining": 100,
+     "resetsAt": "2026-11-29T00:00:00Z",
+     "display": "≤10,000 Neurons/day; exact usage is on the Cloudflare dashboard (grant Account Analytics → Read to see it here)",
+     "text": true,
+     "limit": 10000,
+     "unit": "neurons"
+    }
+   ],
+   "readAt": "2026-11-28T20:16:58.088697+08:00"
+  },
+  {
+   "provider": "marvis",
+   "name": "腾讯 Marvis TENCENT",
+   "kind": "subscription",
+   "plan": "Marvis 令牌",
+   "user": "u15",
+   "windows": [
+    {
+     "name": "令牌用量",
+     "used": 0,
+     "remaining": 100,
+     "resetsAt": "2026-11-28T16:00:00Z",
+     "display": "10,000,000 可用 / 共 10,000,000",
+     "limit": 10000000,
+     "unit": "tokens",
+     "holdsWhy": "low"
+    }
+   ],
+   "readAt": "2026-11-28T20:28:02.102098+08:00"
+  },
+  {
+   "provider": "autoclaw-cn",
+   "name": "AutoClaw 国内 (Zhipu)",
+   "kind": "subscription",
+   "user": "u16",
+   "windows": [
+    {
+     "name": "每日签到",
+     "used": 0,
+     "remaining": 100,
+     "display": "今日已签 ✓ +200",
+     "text": true
+    },
+    {
+     "name": "积分余额",
+     "used": 0,
+     "remaining": 100,
+     "unit": "积分",
+     "runsOutAt": "2026-12-04T01:01:22Z",
+     "runsOut": 1500,
+     "balance": 18867,
+     "spent": 0,
+     "spentSince": "2026-11-28T00:01:08.475729+08:00"
+    },
+    {
+     "name": "活动积分",
+     "used": 0,
+     "remaining": 100,
+     "display": "剩 3,000（2 个活动） · 已领 3,000 · 过期 0（近期）",
+     "text": true
+    }
+   ],
+   "balance": "18,867 积分",
+   "readAt": "2026-11-28T20:28:02.203657+08:00"
+  },
+  {
+   "provider": "autoclaw-cn",
+   "name": "AutoClaw 国内 (Zhipu)",
+   "kind": "subscription",
+   "user": "u17",
+   "windows": [
+    {
+     "name": "每日签到",
+     "used": 0,
+     "remaining": 100,
+     "display": "今日已签 ✓ +200",
+     "text": true
+    },
+    {
+     "name": "积分余额",
+     "used": 0,
+     "remaining": 100,
+     "unit": "积分",
+     "runsOutAt": "2026-11-29T15:59:59Z",
+     "runsOut": 9429,
+     "balance": 24729,
+     "spent": 0,
+     "spentSince": "2026-11-28T00:01:08.552427+08:00"
+    },
+    {
+     "name": "活动积分",
+     "used": 0,
+     "remaining": 100,
+     "display": "剩 23,929（5 个活动） · 已领 24,500 · 过期 0（近期）",
+     "text": true
+    }
+   ],
+   "balance": "24,729 积分",
+   "readAt": "2026-11-28T20:28:02.136537+08:00"
+  },
+  {
+   "provider": "autoclaw-cn",
+   "name": "AutoClaw 国内 (Zhipu)",
+   "kind": "subscription",
+   "user": "u3",
+   "windows": [
+    {
+     "name": "每日签到",
+     "used": 0,
+     "remaining": 100,
+     "display": "今日已签 ✓ +200",
+     "text": true
+    },
+    {
+     "name": "积分余额",
+     "used": 0,
+     "remaining": 100,
+     "unit": "积分",
+     "balance": 50248,
+     "spent": 0,
+     "spentSince": "2026-11-28T00:01:08.460902+08:00"
+    }
+   ],
+   "balance": "50,248 积分（奖励积分 47248 · 其他积分 3000）",
+   "readAt": "2026-11-28T20:28:02.232304+08:00"
+  },
+  {
+   "provider": "agnes-code",
+   "name": "Agnes",
+   "kind": "subscription",
+   "plan": "Free",
+   "user": "u14",
+   "windows": [
+    {
+     "name": "积分",
+     "used": 0,
+     "remaining": 100,
+     "balance": 600,
+     "spent": 0,
+     "spentSince": "2026-11-28T08:51:05.615153+08:00"
+    },
+    {
+     "name": "限时积分",
+     "used": 0,
+     "remaining": 100,
+     "balance": 600,
+     "spent": 0,
+     "spentSince": "2026-11-28T08:51:05.615153+08:00"
+    }
+   ],
+   "readAt": "2026-11-28T20:16:57.102167+08:00"
+  },
+  {
+   "provider": "minimax-cn",
+   "name": "MiniMax (China)",
+   "kind": "plan",
+   "windows": [
+    {
+     "name": "4 hours",
+     "used": 1,
+     "remaining": 99,
+     "resetsAt": "2026-11-29T00:00:00+08:00"
+    },
+    {
+     "name": "Video · 24 hours",
+     "used": 0,
+     "remaining": 100,
+     "resetsAt": "2026-11-29T00:00:00+08:00",
+     "limit": 5,
+     "unit": "videos"
+    },
+    {
+     "name": "Video · 7 days",
+     "used": 0,
+     "remaining": 100,
+     "resetsAt": "2026-11-30T00:00:00+08:00",
+     "limit": 35,
+     "unit": "videos"
+    }
+   ],
+   "readAt": "2026-11-28T20:28:02.080696+08:00",
+   "lastServedAt": "2026-11-28T11:26:27.093094Z",
+   "last": true
+  }
+ ],
+ "object": "list"
+}

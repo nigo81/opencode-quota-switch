@@ -12,18 +12,20 @@ import path from "node:path"
 import type { TuiPlugin, TuiPluginApi } from "@opencode-ai/plugin/tui"
 import { detectActiveProvider } from "./src/active-provider.js"
 import { authFileProviders, authFileTrace } from "./src/authfile.js"
+import { configProviders, configTrace } from "./src/opencode-config.js"
 import {
   availableAdapters,
   adapterForProviderId,
   fetchQuota,
+  isMagpieEntry,
   isSupportedProviderID,
 } from "./src/providers/index.js"
 import { QuotaPanel } from "./src/ui/index.js"
 import { resolveKV } from "./src/kv-adapter.js"
-import type { ProviderLike, QuotaSnapshot } from "./src/types.js"
+import type { MagpieSnapshot, ProviderLike, QuotaSnapshot } from "./src/types.js"
 
 /** 面板头部显示的版本号，与 package.json 保持一致 */
-const PLUGIN_VERSION = "0.1.1"
+const PLUGIN_VERSION = "0.2.0"
 
 /**
  * 排障 trace：宿主加载 TUI 插件时，槽位注册与渲染这两阶段不写任何日志，
@@ -150,6 +152,22 @@ function hostProviders(api: TuiPluginApi): () => ProviderLike[] {
       const existing = merged.find((p) => p.id === entry.id)
       if (!existing) merged.push(entry)
       else if (!existing.apiKey) existing.apiKey = entry.apiKey
+    }
+    // 配置源只补 magpie 条目（oracle 评审 P1-7）：配置里的五家 baseURL（如 minimax 的
+    // minimax.cn）会改变厂商 adapter 的端点选择——验收判据要求「magpie 未配置时五家行为不变」，
+    // 所以五家继续走 auth.json/credential 的 key + 各自默认 origin。magpie 的 baseURL+apiKey
+    // 只在配置里（auth.json/credential 实测没有），models 映射由 opencode-config 的伴随缓存
+    // 全量提供，不依赖这里的条目。
+    for (const entry of configProviders()) {
+      if (!isMagpieEntry(entry)) continue
+      const { models: _models, ...like } = entry
+      void _models
+      const existing = merged.find((p) => p.id === like.id)
+      if (!existing) merged.push(like)
+      else {
+        if (!existing.apiKey && like.apiKey) existing.apiKey = like.apiKey
+        if (!existing.baseURL && like.baseURL) existing.baseURL = like.baseURL
+      }
     }
     return merged
   }
@@ -309,6 +327,18 @@ const tui: TuiPlugin = async (api, options) => {
   // 探测是异步的，结果缓存在 detectedProviderID 里供同步的 activeAdapter 读。
   let detectedProviderID: string | undefined
   /**
+   * 第 1 层探测顺带拿到的 modelID（如 tier-fast / group/tier-fast）：
+   * magpie 的路由 join（concurrency.model === "group/<modelID>"）要用。
+   * 只有 ui.model 层可靠，其余层不写这个字段。
+   */
+  let detectedModelID: string | undefined
+  /**
+   * magpie 活跃组观测（会话内）：模型组 → { provider, lastSeen }。
+   * 每次 magpie 快照成功后从 activeGroups 全量记录；面板读快照的 activeGroups 画行，
+   * 这个 Map 保留 lastSeen 语义供后续「2h 内有记录才显示」的过滤（design D12）。不持久化。
+   */
+  const magpieGroupSeen = new Map<string, { provider: string; lastSeen: number }>()
+  /**
    * 探测到了、但本插件不支持的 providerID（如 Claude 的 anthropic）。
    * 与 detectedProviderID 是两回事：detected 是「上次探到的、支持的那个」，
    * 这个是「当前模型查不了」—— 面板要保持上一次的 provider 数据不动，
@@ -339,6 +369,10 @@ const tui: TuiPlugin = async (api, options) => {
       // 带上当前会话 id：宿主已经告诉我们「是哪个会话」，不必再靠时间排序猜
       const r = await detectActiveProvider(api, { sessionID: currentSessionID, known })
       r.notes.forEach((n) => trace(`  探测: ${n}`))
+      // modelID 只在 provider 被采纳时跟随更新（评审 P1-4）：
+      // 探测到不支持的 provider（如 Claude）时保留旧值，否则 magpie 路由行会显示
+      // `<claude model> · zcode` 这种两条管道时钟错位的组合。
+      if (r.modelID !== undefined && !unsupportedProviderID) detectedModelID = r.modelID
       // 探测失败时保留上一次成功的值。之前这里无条件覆盖成 undefined，
       // activeAdapter() 于是回落到 candidates[0]（GLM），面板每 3s 闪一次。
       if (r.providerID === undefined) {
@@ -501,7 +535,7 @@ const tui: TuiPlugin = async (api, options) => {
       lastFetch = now
       const mySeq = ++fetchSeq
       try {
-        const quota = await fetchQuota(adapter, getProviders())
+        const quota = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID })
         // 过期响应直接丢：晚到的旧 provider 数据会盖掉新的，用户看到串台。
         // 对调用方来说这算「跑过了」——已经有更新的请求在途，不用补。
         if (mySeq !== fetchSeq) {
@@ -511,11 +545,26 @@ const tui: TuiPlugin = async (api, options) => {
         trace(`load 成功 provider=${adapter.label} windows=${quota.windows.length} extras=${quota.extras.length}`)
         setTitle(panelTitle())
         setSnapshot({ provider: adapter.label, ok: true, quota, fetchedAt: now })
+        // magpie：记录全部在途组观测（parser 已解析 activeGroups，键=网关模型 id，
+        // 与 panel 的 m.route.group 同形——评审 P1-3 的键形不一致已由此修正）
+        const mag = (quota as { magpie?: MagpieSnapshot }).magpie
+        if (mag) {
+          for (const g of mag.activeGroups) magpieGroupSeen.set(g.group, { provider: g.provider, lastSeen: Date.now() })
+        }
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
         // 失败路径同样要过序号：旧 provider 的报错不该盖掉新 provider 的成功结果
         if (mySeq !== fetchSeq) {
           trace(`丢弃过期失败 provider=${adapter.label} seq=${mySeq}/${fetchSeq} err=${msg}`)
+          return true
+        }
+        // magpie 失败降级（design D11 / 评审 P1-1）：上次快照还是 magpie 时保留旧数据，
+        // 只置 stale 标记——列表型面板被错误态整块覆盖、23 账号全部消失是倒退。
+        const lastQuota = (snapshot() as QuotaSnapshot | null)?.quota
+        const lastMagpie = lastQuota as { magpie?: unknown } | undefined
+        if (adapter.id === "magpie" && lastQuota && lastMagpie?.magpie) {
+          trace(`load 失败(保留上次 magpie 快照) provider=${adapter.label} err=${msg}`)
+          setSnapshot({ provider: adapter.label, ok: true, quota: lastQuota, fetchedAt: now, stale: true, error: msg })
           return true
         }
         trace(`load 失败 provider=${adapter.label} err=${msg}`)
@@ -573,6 +622,7 @@ const tui: TuiPlugin = async (api, options) => {
         theme: api.theme,
         kv,
         version: PLUGIN_VERSION,
+        routeModelID: () => detectedModelID,
       })
     } catch (err) {
       trace(`render #${renderCount} THREW: ${err instanceof Error ? err.stack ?? err.message : String(err)}`)
@@ -602,7 +652,7 @@ const tui: TuiPlugin = async (api, options) => {
   // 消息更新 = 可能换 provider；空闲 = 一次问答结束，两个都要重新判定。
   // v2.0.21 实测没有 api.event，事件总线是 api.data.on（成员 on/listen/session/project/…）。
   trace(`准备注册，candidates=${candidates().map((c) => c.id).join(",") || "(无)"}`)
-  trace(`凭证来源 ${authFileTraceSafe()}`)
+  trace(`凭证来源 ${authFileTraceSafe()} | ${configTrace()}`)
   trace(`合并后 provider 条目: ${getProviders().map((p) => `${p.id}${p.baseURL ? "(有baseURL)" : ""}`).join(",") || "(无)"}`)
   const dataNS = asRecord(asRecord(api)?.data)
   const dataOn = dataNS?.on as ((e: string, cb: () => void) => unknown) | undefined
@@ -628,14 +678,20 @@ const tui: TuiPlugin = async (api, options) => {
     void (async () => {
       if (stopped) return
       const before = detectedProviderID
+      const beforeModel = detectedModelID
       // 记住刷新前是不是「不支持」状态：从 Claude 切回支持的 provider 时，
       // detectedProviderID 不会变（覆盖策略是保持上次结果），但面板该立刻恢复，
       // 所以把「从不支持切回支持」也算作一次变化。
       const wasUnsupported = unsupportedProviderID !== undefined
       await refreshActiveProvider()
       if (stopped) return
-      if (detectedProviderID !== before || (wasUnsupported && !unsupportedProviderID)) {
+      // magpie 内切模型（tier-fast→tier-max）providerID 不变但 modelID 变：
+      // 路由 join 键跟着变，也必须重取（评审 P1-4）
+      const modelChanged = detectedModelID !== undefined && detectedModelID !== beforeModel
+      if (detectedProviderID !== before || modelChanged || (wasUnsupported && !unsupportedProviderID)) {
         setTitle(panelTitle())
+        // modelID 变化时让旧 provider 的在飞响应作废（同 provider 但路由键已不同）
+        if (modelChanged) fetchSeq += 1
         // load 被跳过（慢请求在飞）的话这次切换就丢了，补一轮阶梯重试
         if (!load(true, { providerID: detectedProviderID })) {
           trace("watchTimer：本次 load 被跳过，排一轮重试")

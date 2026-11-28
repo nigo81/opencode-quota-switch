@@ -205,6 +205,12 @@ function providerIDFromMessages(payload: unknown, known?: readonly string[]): st
 
 export type ProbeResult = {
   providerID?: string
+  /**
+   * 当前模型的 modelID（如 tier-fast 或 group/tier-fast），magpie 路由 join 要用。
+   * 只有第 1 层（api.ui.model）拿得到——宿主的 selection 本来就带 modelID；
+   * 后面几层从会话记录反推，形状不稳定，不强行取。
+   */
+  modelID?: string
   /** 每层探测的结论，写进 trace 便于排障 */
   notes: string[]
 }
@@ -311,9 +317,30 @@ export async function detectActiveProvider(
     }
     const id = pickProviderIDFromModelLike(r, known)
     if (id) {
+      // 顺带取 modelID（magpie 路由 join 用）：selection 形状是
+      // { providerID, modelID } 或 { info: { modelID } }，两种都试
+      const rr = rec(r)
+      let mid: string | undefined
+      for (const mk of ["modelID", "modelId"]) {
+        const v = rr?.[mk]
+        if (typeof v === "string" && v !== "") {
+          mid = v
+          break
+        }
+      }
+      if (!mid) {
+        const sub = rec(rr?.["info"]) ?? rec(rr?.["model"])
+        for (const mk of ["modelID", "modelId"]) {
+          const v = sub?.[mk]
+          if (typeof v === "string" && v !== "") {
+            mid = v
+            break
+          }
+        }
+      }
       // 方法形态带括号、值形态不带：两代宿主都出现过，排障时能一眼看出走的哪条
       notes.push(isFn ? `api.ui.model.${key}() → ${id}` : `api.ui.model.${key} → ${id}`)
-      return { providerID: id, notes }
+      return mid ? { providerID: id, modelID: mid, notes } : { providerID: id, notes }
     }
   }
 
