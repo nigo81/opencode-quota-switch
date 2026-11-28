@@ -42,31 +42,54 @@ const PROVIDER_SHORT: Record<string, string> = {
   zhipu: "Zhipu",
 }
 
-const WINDOW_SHORT: Array<[RegExp, string]> = [
-  [/^5\s*hours?$/i, "5h"],
-  [/^4\s*hours?$/i, "4h"],
-  [/^1\s*hours?$/i, "1h"],
-  [/^\d+\s*hours?$/i, "小时"],
-  [/^weekly$/i, "周"],
-  [/^7\s*days?$/i, "7d"],
-  [/^daily\s*pool$/i, "日池"],
-  [/^credits?$/i, "积分"],
-  [/^total\s*credits?$/i, "合计"],
-  [/^extra\s*credits?$/i, "赠额"],
-  [/^额度/, "额度"],
-  [/^积分/, "积分"],
-  [/^总积分$/, "积分"],
-  [/^视频/i, "视频"],
-  [/令牌/, "令牌"],
-]
+type WindowShortRule = [RegExp, string, MagpieWindow["cycle"]]
 
+const WINDOW_SHORT: WindowShortRule[] = [
+  // 周期直出（designer 定稿 §三：cycle 与短名同处赋值；短名硬上限 4 列）
+  [/^5\s*hours?$/i, "5h", "short"],
+  [/^4\s*hours?$/i, "4h", "short"],
+  [/^1\s*hours?$/i, "1h", "short"],
+  [/^\d+\s*hours?$/i, "小时", "short"],
+  [/^weekly$/i, "周", "short"],
+  [/^7\s*days?$/i, "7d", "short"],
+  [/^daily\s*pool$/i, "日池", "short"],
+  // 类型词（积分池）
+  [/^credits?$/i, "积分", "pool"],
+  [/^total\s*credits?$/i, "合计", "pool"],
+  [/^extra\s*credits?$/i, "赠额", "pool"],
+  [/^额度/, "额度", "pool"],
+  [/^积分/, "积分", "pool"],
+  [/^总积分$/, "积分", "pool"],
+  [/^视频/i, "视频", "pool"],
+  [/令牌/, "令牌", "pool"],
+  // 长周期窗口（真机截图 2026-11-28：GLM Trial 月窗 → 试用；MCP 月窗 → MCP）
+  [/^GLM-.*Trial/i, "试用", "long"],
+  [/^MCP/i, "MCP", "long"],
+  [/^Neurons?/i, "令牌", "pool"],
+  [/^Token/i, "令牌", "pool"],
+]
 export function magpieProviderShort(provider: string): string {
   return PROVIDER_SHORT[provider] ?? provider
 }
 
+/**
+ * 窗口短名兜底（designer 重设计 §五）：映射不到就按周期语义泛化，**永不渲染 `…` 截断**
+ * ——「GLM-…」剩 1 个有效字符等于零信息。短名硬上限 4 列，默认视图与 L3 共用。
+ */
+/** 窗口短名 + 周期分类一起出（映射不到走泛化链，永不 `…` 截断） */
+export function magpieWindowInfo(name: string): { label: string; cycle: MagpieWindow["cycle"] } {
+  const t = name.trim()
+  for (const [re, label, cycle] of WINDOW_SHORT) if (re.test(t)) return { label, cycle }
+  // 泛化链（cycle 跟着走，映射不到的名字不会掉错视图）
+  if (/月/i.test(t)) return { label: "月窗", cycle: "long" }
+  if (/周|week/i.test(t)) return { label: "周", cycle: "short" }
+  if (/日|day/i.test(t)) return { label: "日池", cycle: "short" }
+  if (/时|hour/i.test(t)) return { label: "小时", cycle: "short" }
+  return { label: "额度", cycle: "pool" }
+}
+
 export function magpieWindowShort(name: string): string {
-  for (const [re, short] of WINDOW_SHORT) if (re.test(name.trim())) return short
-  return name.length > 5 ? name.slice(0, 4) + "…" : name
+  return magpieWindowInfo(name).label
 }
 
 // ---------------------------------------------------------------------------
@@ -107,9 +130,12 @@ export function parseMagpieWindow(raw: RawWindow): MagpieWindow | undefined {
   const resetKind: MagpieWindow["resetKind"] =
     resetMs !== undefined ? "window" : runsOutMs !== undefined ? "credits-forever" : "unknown"
 
+  const winName = typeof raw["name"] === "string" ? raw["name"] : "?"
+  const { label, cycle } = magpieWindowInfo(winName)
   return {
-    name: typeof raw["name"] === "string" ? raw["name"] : "?",
-    label: magpieWindowShort(typeof raw["name"] === "string" ? raw["name"] : "?"),
+    name: winName,
+    label,
+    cycle,
     usedPct,
     resetAt: resetMs ?? runsOutMs,
     resetKind,

@@ -73,7 +73,7 @@ function mkAccount(key: string, provider: string, pct: number): MagpieAccount {
     key,
     provider,
     label: key,
-    windows: [{ name: "w", label: "w", usedPct: pct, resetKind: "window" }],
+    windows: [{ name: "w", label: "w", usedPct: pct, resetKind: "window", cycle: "short" }],
   }
 }
 

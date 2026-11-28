@@ -24,9 +24,6 @@ import { QuotaPanel } from "./src/ui/index.js"
 import { resolveKV } from "./src/kv-adapter.js"
 import type { MagpieSnapshot, ProviderLike, QuotaSnapshot } from "./src/types.js"
 
-/** 面板头部显示的版本号，与 package.json 保持一致 */
-const PLUGIN_VERSION = "0.2.0"
-
 /**
  * 排障 trace：宿主加载 TUI 插件时，槽位注册与渲染这两阶段不写任何日志，
  * 面板不显示时无法从 opencode.log 区分「没加载 / 没注册 / 没渲染」。
@@ -621,7 +618,6 @@ const tui: TuiPlugin = async (api, options) => {
         title,
         theme: api.theme,
         kv,
-        version: PLUGIN_VERSION,
         routeModelID: () => detectedModelID,
       })
     } catch (err) {

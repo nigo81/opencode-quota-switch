@@ -67,6 +67,13 @@ export type MagpieWindow = {
   /** 重置/失效时刻（epoch ms）。resetsAt 优先，缺了用 runsOutAt */
   resetAt?: number
   /**
+   * 周期分类（designer 定稿 §三，唯一契约改动）：
+   * short = 会重置的短周期窗口（5h/日池/周，默认视图候选）；
+   * long = 长周期窗口（月窗/试用/MCP，只进 L3，≥90% 且 >3d 才升级）；
+   * pool = 积分/余额池（不重置或长周期，只进 L3）
+   */
+  cycle: "short" | "long" | "pool"
+  /**
    * window = 会重置的配额窗口（有 resetsAt）；
    * credits-forever = 不重置的余额/赠额（只有 runsOutAt）；
    * unknown = 两个时间字段都没有（如实显示，不编重置时间）

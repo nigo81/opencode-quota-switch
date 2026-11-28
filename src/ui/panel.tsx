@@ -21,6 +21,7 @@ import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from
 import type { JSX } from "@opentui/solid"
 import type { BoxRenderable } from "@opentui/core"
 import type { TuiKV, TuiTheme } from "@opencode-ai/plugin/tui"
+import { magpieProviderShort } from "../parsers/magpie.js"
 import type { MagpieSnapshot, QuotaSnapshot, QuotaWindow } from "../types.js"
 import {
   formatClockShort,
@@ -174,25 +175,13 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
 
   /** 折叠态显示的百分比：第一个有百分比语义的窗口。 */
   const headPct = (): number | undefined => {
-    // magpie：折叠态显示 headline 的数值（各账号最紧窗口里最宽裕的那个，评审 P1-2）
+    // magpie：整面板折叠态显示默认视图的最大已用%（designer 定稿 §一：
+    // 取默认窗口行的 max 而不是最紧窗口——否则折叠态比展开态更吓人）
     const m = magpieSnap()
     if (m) {
-      const routed = m.route.provider
-      const alive = (w: MagpieWindowLike): boolean => w.usedPct < 100
-      if (routed) {
-        const perAccount = m.accounts
-          .filter((a) => a.provider === routed)
-          .map((a) => a.windows.filter(alive).reduce<number | undefined>(
-            (worst, w) => (worst === undefined || w.usedPct > worst ? w.usedPct : worst),
-            undefined,
-          ))
-          .filter((x): x is number => x !== undefined)
-        if (perAccount.length > 0) return Math.min(...perAccount)
-        return 0
-      }
-      const all = m.accounts.flatMap((a) => a.windows.filter(alive))
-      if (all.length === 0) return 0
-      return all.reduce((b, w) => (w.usedPct > b ? w.usedPct : b), 0)
+      const wins = magpieDefaultWindows(m)
+      if (wins.length === 0) return 0
+      return wins.reduce((b, w) => (w.usedPct > b ? w.usedPct : b), 0)
     }
     for (const w of quota()?.windows ?? []) {
       if (w.usedPct !== undefined) return w.usedPct
@@ -354,248 +343,219 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
     return Array.isArray(cand.accounts) && Array.isArray(cand.noWindowAccounts) ? cand : undefined
   }
 
+  /** 短倒计时：<1h → 45m；<1d → 4h12m；≥1d → 4d13h；无重置 → 空串（designer 措辞表） */
+  const shortCountdown = (w: MagpieWindowLike): string => {
+    if (w.resetAt === undefined) return ""
+    const diff = w.resetAt - now()
+    if (diff <= 0) return ""
+    const totalMin = Math.floor(diff / 60_000)
+    if (totalMin >= 1440) {
+      const d = Math.floor(totalMin / 1440)
+      const h = Math.floor((totalMin % 1440) / 60)
+      return h > 0 ? `${d}d${h}h` : `${d}d`
+    }
+    const h = Math.floor(totalMin / 60)
+    const m = totalMin % 60
+    return h > 0 ? `${h}h${m.toString().padStart(2, "0")}m` : `${m}m`
+  }
+
   /**
-   * L3 排序（design D8，排序恒等门断言）：
-   * 路由 provider 置顶 → 已用% 降序分桶（≥30% / 10-30% / <10%）→ 桶内字母序。
-   * 只跨桶换行：±0.5% 的抖动在桶内不改变顺序。
+   * L3 排序（designer 定稿 §三，替代 D8 三桶）：5% 量化降序 + 同档字母序。
+   * 量化同样抗 ±0.5% 抖动，但不会把 46% 和 98% 排成邻居；● 负责定位路由号，不钉顶。
    */
   const magpieSorted = (m: MagpieSnapshot): MagpieAccountLike[] => {
-    const bucket = (pct: number): number => (pct >= 30 ? 0 : pct >= 10 ? 1 : 2)
-    const routed = m.route.provider
-    const top = m.accounts.filter((a) => a.provider === routed)
-    const rest = m.accounts.filter((a) => a.provider !== routed)
-    const byTight = (a: MagpieAccountLike): number => {
-      const t = magpieTightest(a)
-      return t ? t.usedPct : 0
-    }
-    const cmp = (a: MagpieAccountLike, b: MagpieAccountLike): number => {
-      const ba = bucket(byTight(a))
-      const bb = bucket(byTight(b))
-      if (ba !== bb) return ba - bb
-      return a.provider.localeCompare(b.provider) || a.label.localeCompare(b.label)
-    }
-    return [...top.sort((a, b) => byTight(b) - byTight(a)), ...rest.sort(cmp)]
+    const quant = (a: MagpieAccountLike): number => Math.floor((magpieTightest(a)?.usedPct ?? 0) / 5) * 5
+    return [...m.accounts].sort((a, b) => {
+      const d = quant(b) - quant(a)
+      return d !== 0 ? d : a.label.localeCompare(b.label)
+    })
   }
 
   const magpieTightest = (a: MagpieAccountLike): MagpieWindowLike | undefined => {
     if (a.windows.length === 0) return undefined
-    return [...a.windows].sort((x, y) => {
-      if (y.usedPct !== x.usedPct) return y.usedPct - x.usedPct
-      const rx = x.resetAt ?? Number.POSITIVE_INFINITY
-      const ry = y.resetAt ?? Number.POSITIVE_INFINITY
-      return ry - rx
-    })[0]
+    return a.windows.reduce((worst, w) => (w.usedPct > worst.usedPct ? w : worst), a.windows[0])
   }
 
   /**
-   * 折叠态 headline（design D7，oracle 评审 P1-2 修正）：路由已知 → 该 provider
-   * **各账号取自己的最紧窗口，再取最宽裕的账号**（回答「还能不能用」）；
-   * 路由未知 → 全局活窗口最紧。候选排除耗尽（usedPct>=100）——folded 算法门断言。
+   * 默认视图窗口选择（designer §三）：当前账号周期 ≤7d 的窗口按周期升序取前 2；
+   * 升级保护：长周期窗口已用 ≥90% 且距重置 >3 天时提升进默认视图。
    */
-  const magpieHeadline = (m: MagpieSnapshot): string => {
-    const routed = m.route.provider
-    const alive = (w: MagpieWindowLike): boolean => w.usedPct < 100
-    const tightestOf = (a: MagpieAccountLike): MagpieWindowLike | undefined => {
-      const cand = a.windows.filter(alive)
-      if (cand.length === 0) return undefined
-      return cand.reduce((worst, w) => (w.usedPct > worst.usedPct ? w : worst), cand[0])
-    }
-    if (routed) {
-      const perAccount = m.accounts
-        .filter((a) => a.provider === routed)
-        .map((a) => ({ label: a.label, tight: tightestOf(a) }))
-        .filter((x): x is { label: string; tight: MagpieWindowLike } => x.tight !== undefined)
-      if (perAccount.length > 0) {
-        // 最宽裕账号 = 最紧窗口已用% 最低的那个
-        const best = perAccount.reduce((b, x) => (x.tight.usedPct < b.tight.usedPct ? x : b), perAccount[0])
-        return `${best.label} ${formatPercentage(best.tight.usedPct)}`
+  const magpieDefaultWindows = (m: MagpieSnapshot): MagpieWindowLike[] => {
+    // designer 定稿 §三：路由 provider 最宽裕账号的 cycle="short" 窗口，按 resetAt 升序取 2；
+    // 升级保护：cycle="long" 且已用 ≥90% 且距重置 >3d 才进默认视图
+    const routed = m.accounts.filter((a) => a.provider === m.route.provider)
+    const tightestOf = (a: MagpieAccountLike): number =>
+      a.windows.reduce((worst, w) => (w.usedPct > worst ? w.usedPct : worst), 0)
+    const roomiest = [...routed].sort((a, b) => tightestOf(a) - tightestOf(b))[0]
+    const all = (roomiest?.windows ?? []).filter((w) => w.cycle !== "pool")
+    const short = all
+      .filter((w) => w.cycle === "short")
+      .sort((a, b) => (a.resetAt ?? Infinity) - (b.resetAt ?? Infinity))
+      .slice(0, 2)
+    if (short.length < 2) {
+      const upgrade = all
+        .filter((w) => w.cycle === "long")
+        .filter((w) => w.usedPct >= 90)
+        .filter((w) => w.resetAt !== undefined && w.resetAt - now() > 3 * 86_400_000)
+        .sort((a, b) => b.usedPct - a.usedPct)
+      for (const w of upgrade) {
+        if (short.length >= 2) break
+        short.push(w)
       }
-      // 路由 provider 的窗口全耗尽：显示 0%（真信号），label 照常
-      const label = m.accounts.find((a) => a.provider === routed)?.label
-      if (label) return `${label} 0%`
-      // 路由 provider 无条目（如按量 key Zhipu）：如实无窗口
-      if (m.noWindowProviders.includes(routed)) return "无窗口"
-      return "—"
     }
-    const all = m.accounts.flatMap((a) => a.windows.filter(alive))
-    if (all.length === 0) return "0%"
-    const tightest = all.reduce((b, w) => (w.usedPct > b.usedPct ? w : b), all[0])
-    return `最紧 ${formatPercentage(tightest.usedPct)}`
+    // 账号只有 pool 窗口：显示唯一那个，重置列留空
+    if (short.length === 0) {
+      const pool = (roomiest?.windows ?? []).filter((w) => w.cycle === "pool")
+      if (pool.length > 0) short.push(pool[0])
+    }
+    return short
   }
 
-  /** magpie 主体（design 版式：路由行 / 最紧窗口 / 活跃组行 / 条件行 / L3） */
+  /**
+   * L3 行构造（纯字符串，供列宽门与面板共用语义）：
+   * 「●名 窗口 已用%」三列，条形图去掉（挤色块根因），百分比是唯一着色元素。
+   * 死号合并：≥2 同族（label 去掉 #n 后相同）、同窗口短名、全 100% → 一行 `族*N` 灰字。
+   */
+  const magpieL3Rows = (m: MagpieSnapshot): Array<{ text: string; muted: boolean; routed: boolean }> => {
+    const routed = m.route.provider
+    const items = magpieSorted(m).map((a) => {
+      const t = magpieTightest(a)
+      const pct = t ? Math.round(t.usedPct) : 0
+      const wl = t ? t.label : "额度"
+      return { label: a.label, pct, wl, routed: a.provider === routed, dead: pct >= 100 }
+    })
+    const rows: Array<{ text: string; muted: boolean; routed: boolean }> = []
+    const deadFamily = new Map<string, { pct: number; wl: string; n: number; routed: boolean }>()
+    for (const it of items) {
+      if (!it.dead) continue
+      const family = it.label.replace(/#\d+$/, "")
+      const key = `${family}|${it.wl}`
+      const acc = deadFamily.get(key)
+      if (acc) acc.n += 1
+      else deadFamily.set(key, { pct: it.pct, wl: it.wl, n: 1, routed: it.routed })
+    }
+    const mergedKeys = new Set([...deadFamily.entries()].filter(([, v]) => v.n >= 2).map(([k]) => k))
+    for (const it of items) {
+      if (it.dead) {
+        const family = it.label.replace(/#\d+$/, "")
+        const key = `${family}|${it.wl}`
+        if (mergedKeys.has(key)) {
+          const acc = deadFamily.get(key)!
+          if (!it.label.endsWith(`#${acc.n}`)) continue // 同族只渲染一次（最后一个编号时输出）
+          rows.push({ text: `${family}*${acc.n}  ${acc.wl}  ${acc.pct}%`, muted: true, routed: false })
+          continue
+        }
+      }
+      const mark = it.routed ? "●" : " "
+      const name = it.label.length > 8 ? it.label.slice(0, it.label.startsWith("小浣熊") ? 5 : 7) + (it.label.includes("#") ? it.label.slice(-2) : "") : it.label
+      rows.push({ text: `${mark}${name}  ${it.wl}  ${it.pct}%`, muted: it.dead, routed: it.routed })
+    }
+    return rows
+  }
+
+  /** L3 脚注（灰字）：被裁掉的活号数 + 无额度窗口账号数 */
+  const magpieL3Footers = (m: MagpieSnapshot, shownCount: number): string[] => {
+    const footers: string[] = []
+    const hidden = m.accounts.length - shownCount
+    if (hidden > 0) footers.push(`另 ${hidden} 个未列出`)
+    if (m.noWindowAccounts.length > 0) footers.push(`另 ${m.noWindowAccounts.length} 个无额度窗口`)
+    return footers
+  }
+
+  /** magpie 主体（designer 重设计：默认 5 行，一行一个问题、一个颜色信号、永不截断） */
   const magpieBody = (m: MagpieSnapshot): JSX.Element => {
     const rows: JSX.Element[] = []
 
-    // 池健康行
-    rows.push(
-      <text>
-        <span style={{ fg: m.pool.exhausted > 0 ? pal().warning : pal().success }}>
-          {`可用 ${m.pool.usable}/${m.pool.total}`}
-        </span>
-        <Show when={m.pool.exhausted > 0}>
-          <span style={{ fg: pal().error }}>{` · 耗尽 ${m.pool.exhausted}`}</span>
-        </Show>
-      </text>,
-    )
-
-    // 密钥受限条件行（仅 limited 时出现）
+    // 密钥受限条件行（仅 limited 时出现，唯一的前置例外）
     if (m.keyLimit?.limited === true) {
       rows.push(<Notice icon="!" text={`密钥 ${m.keyLimit.key} 受限`} fg={pal().error} />)
     }
 
-    // 路由行：● = 最近一次 concurrency 快照有在途（事件驱动补采，D6）；
-    // 空闲去 ● 不删行；未观测显示「路由待观测」
-    const routeLabel = m.route.provider
-      ? `${magpieRouteModelLabel()} · ${m.route.provider}`
-      : "路由待观测"
+    // ② 路由行：账号在前（先答「用的哪个号」），tier 次要；● = 有在途请求（designer 定稿保留）
+    // 未观测到路由 → 只显示 tier，不编造
+    const acctLabel = m.route.provider
+      ? magpieProviderShort(m.route.provider)
+      : m.accounts.find((a) => a.active)?.label
+    const routeLine = acctLabel
+      ? `${acctLabel} · ${magpieRouteModelLabel()}`
+      : magpieRouteModelLabel()
     rows.push(
       <text>
-        <span style={{ fg: pal().info }}>{truncateVisual(routeLabel, Math.max(1, gauge() - 2))}</span>
+        <span style={{ fg: pal().info }}>{truncateVisual(routeLine, gauge() - 2)}</span>
         <Show when={m.route.activeNow}>
           <span style={{ fg: pal().accent }}>{" ●"}</span>
         </Show>
       </text>,
     )
 
-    // 路由 provider 的最紧 2 个窗口（复用 QuotaBlock 的 3 行/窗口视觉）
-    const routedAccounts = m.accounts.filter((a) => a.provider === m.route.provider)
-    const topWindows: MagpieWindowLike[] = routedAccounts
-      .flatMap((a) => a.windows)
-      .sort((a, b) => b.usedPct - a.usedPct)
-      .slice(0, 2)
-    if (m.route.provider !== undefined && topWindows.length === 0 && m.noWindowProviders.includes(m.route.provider)) {
-      rows.push(<Notice icon=">" text="无窗口（按量计费？）" fg={pal().muted} />)
-    }
-    for (const w of topWindows) {
-      rows.push(
-        <MagpieWindowBlock
-          win={w}
-          now={now()}
-        />,
-      )
-    }
-
-    // 其他活跃组行（会话内观测，最多 3 组）——数据来自快照的 activeGroups（多模型观测），
-    // 排除当前组（键=网关模型 id，与写入侧同形，评审 P1-3）
-    for (const g of m.activeGroups ?? []) {
-      if (g.group === m.route.group || g.group === magpieRouteModelLabel()) continue
-      const hasWindow = !m.noWindowProviders.includes(g.provider)
-      const line = `${g.group} → ${g.provider}${hasWindow ? "" : " 无窗口"}`
+    // ③④ 默认窗口行：`5h  ▓░░░░░░░  7%  4h12m` 一行一窗口（周期 ≤7d，按周期升序）
+    const wins = magpieDefaultWindows(m)
+    for (const w of wins) {
+      const pctText = `${Math.round(w.usedPct)}%`.padStart(4)
+      const barWidth = Math.max(1, Math.min(8, gauge() - 4 - 2 - 4 - 2 - 5))
+      const bar = progressBar(w.usedPct, barWidth)
+      const cd = shortCountdown(w)
+      const cdText = cd === "" ? "" : (" ".repeat(Math.max(1, gauge() - 4 - 1 - barWidth - 1 - 4 - 1 - visualWidth(cd))) + cd)
       rows.push(
         <text>
-          <span style={{ fg: pal().muted }}>{truncateVisual(line, gauge())}</span>
+          <span style={{ fg: pal().muted }}>{truncateVisual(w.label, 4)}</span>
+          <span style={{ fg: pal().text }}>{" " + bar}</span>
+          <span style={{ fg: quotaColor(w.usedPct, pal()) }}>{" " + pctText}</span>
+          <Show when={cdText}>
+            <span style={{ fg: pal().muted }}>{cdText}</span>
+          </Show>
         </text>,
       )
     }
+    // 路由 provider 无任何窗口（按量 key）：如实一行，不顶替
+    if (m.route.provider !== undefined && wins.length === 0 && m.noWindowProviders.includes(m.route.provider)) {
+      rows.push(<Notice icon=">" text="该账号无额度窗口（按量计费？）" fg={pal().muted} />)
+    }
 
-    // L3 折叠头 + 展开（评审 P1-8：分段拼装，放不下先丢「· 另 N 账号」，绝不折行）
-    const l3 = magpieSorted(m)
-    const routedKeys = new Set(m.accounts.filter((a) => a.provider === m.route.provider).map((a) => a.key))
-    const l3Head = (): string => (l3Open() ? `▾ 账号 ${l3.length}` : `▸ 账号 ${magpieHeadline(m)}`)
-    const l3Tail = (): string => {
-      if (l3Open()) return m.noWindowAccounts.length > 0 ? `· 无数据${m.noWindowAccounts.length}` : ""
-      const others = Math.max(0, l3.length - 1)
-      return others > 0 ? `· 另 ${others}` : ""
-    }
-    const l3TailBudget = (): string => {
-      const tail = l3Tail()
-      if (tail === "") return ""
-      const room = gauge() - visualWidth(l3Head()) - 1
-      return room >= visualWidth(tail) ? ` ${tail}` : ""
-    }
+    // ⑤ 折叠头：`账号池 12/15 可用`——两种折叠态同一文案不跳变（designer §四）；
+    // 颜色只在 usable < total 时转 warning
+    const poolLine = `账号池 ${m.pool.usable}/${m.pool.total} 可用`
     rows.push(
       <text onMouseUp={toggleL3}>
         <span style={{ fg: pal().muted }}>{l3Open() ? FOLD_SUB_OPEN : FOLD_SUB_SHUT}</span>
-        <span style={{ fg: pal().info }}>{truncateVisual(l3Head(), gauge())}</span>
-        <Show when={l3TailBudget()}>
-          <span style={{ fg: pal().muted }}>{l3TailBudget()}</span>
-        </Show>
+        <span style={{ fg: m.pool.usable < m.pool.total ? pal().warning : pal().success }}>
+          {truncateVisual(poolLine, gauge() - 2)}
+        </span>
       </text>,
     )
+
+    // L3 展开：账号行（三列无条形）+ 死号合并 + 灰字脚注
     if (l3Open()) {
+      const l3rows = magpieL3Rows(m)
       const MAX = 12
-      const top = l3.filter((a) => routedKeys.has(a.key))
-      const rest = l3.filter((a) => !routedKeys.has(a.key))
-      const all = [...top, ...rest]
-      const shown = all.slice(0, MAX)
-      for (const a of shown) {
-        const t = magpieTightest(a)
-        if (!t) continue
-        const isRouted = routedKeys.has(a.key)
-        const mark = isRouted ? "●" : " "
-        const name = truncateVisual(a.label, 8)
-        const wlabel = truncateVisual(t.label, 4)
-        const bar = progressBar(t.usedPct, 4)
-        const pctText = `${Math.round(t.usedPct)}%`.padStart(4)
+      const shown = l3rows.slice(0, MAX)
+      for (const r of shown) {
         rows.push(
           <text>
-            <span style={{ fg: isRouted ? pal().accent : pal().muted }}>{mark}</span>
-            <span style={{ fg: pal().info }}>{name}</span>
-            <span style={{ fg: pal().muted }}>{" " + wlabel}</span>
-            <span style={{ fg: quotaColor(t.usedPct, pal()) }}>{" " + bar + pctText}</span>
+            <span style={{ fg: r.muted ? pal().muted : r.routed ? pal().accent : pal().info }}>
+              {truncateVisual(r.text, gauge())}
+            </span>
           </text>,
         )
       }
-      const tail = all.length - shown.length
-      if (tail > 0) rows.push(<Notice icon=" " text={`…另 ${tail} 个`} fg={pal().muted} />)
+      for (const f of magpieL3Footers(m, shown.length)) {
+        rows.push(
+          <text>
+            <span style={{ fg: pal().muted }}>{truncateVisual(f, gauge())}</span>
+          </text>,
+        )
+      }
     }
     return <>{rows}</>
   }
 
-  /**
-   * magpie 路由行的模型标签：宿主探测到的 modelID（tier-fast）。
-   * 探测层没给（第 2 层以后的反推路径）就退回快照 provider 名，不编造。
-   */
+  /** magpie 路由行的模型标签：宿主探测到的 modelID（tier-fast）。探测层没给就不编造。 */
   const magpieRouteModelLabel = (): string => props.routeModelID?.() ?? "magpie"
 
-  /** magpie 账号窗口块：与五家 QuotaBlock 同视觉（名称/满宽条/重置行），数据形状不同 */
-  const MagpieWindowBlock = (p: { win: MagpieWindowLike; now: number }): JSX.Element => {
-    const pct = (): number => p.win.usedPct
-    const pctText = (): string => formatPercentage(pct())
-    const pctPad = (): string => " ".repeat(Math.max(BAR_GAP, PCT_WIDTH - visualWidth(pctText())))
-    const barWidth = (): number => Math.max(1, gauge() - BAR_BRACKETS - visualWidth(pctPad()) - visualWidth(pctText()))
-    const barFits = (): boolean => gauge() - BAR_BRACKETS - visualWidth(pctPad()) - visualWidth(pctText()) >= 1
-
-    const resetAt = p.win.resetAt
-    const countdown = (): string => {
-      if (resetAt === undefined) return ""
-      const diff = resetAt - p.now
-      if (diff <= 0) return ""
-      return formatResetCountdown(resetAt, p.now)
-    }
-    const resetLine = (): string => {
-      if (p.win.resetKind === "credits-forever") return "积分余额 · 不重置"
-      if (resetAt === undefined) return "重置: —"
-      const c = countdown()
-      return c === "" ? "" : `重置: ${c}`
-    }
-
-    return [
-      <text>
-        <span style={{ fg: pal().info }}>{truncateVisual(p.win.label, Math.max(1, gauge()))}</span>
-      </text>,
-      <Show
-        when={barFits()}
-        fallback={
-          <text>
-            <span style={{ fg: quotaColor(pct(), pal()) }}>{pctPad() + pctText()}</span>
-          </text>
-        }
-      >
-        <text>
-          <span style={{ fg: quotaColor(pct(), pal()) }}>[{progressBar(pct(), barWidth())}]</span>
-          <span style={{ fg: pal().accent }}>{pctPad() + pctText()}</span>
-        </text>
-      </Show>,
-      <Show when={resetLine() !== ""}>
-        <text>
-          <span style={{ fg: pal().muted }}>{truncateVisual(resetLine(), gauge())}</span>
-        </text>
-      </Show>,
-    ]
-  }
-
+  /**
+   * 百分比着色阈值（designer §三）：<70 默认色 / 70-89 黄 / ≥90 红。
+   * quotaColor 就是这个阈值——常对面板是安静的（7% 和 50% 都不着色）。
+   */
   function toggleL3(): void {
     setL3Open((prev) => {
       const next = !prev
