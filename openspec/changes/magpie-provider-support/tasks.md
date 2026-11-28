@@ -39,7 +39,7 @@
 ## Phase 4：收尾
 
 - [x] T4.1 `tsc --noEmit` + 全量单测 + build.mjs 通过；真机面板核对（curl 手工比对路由行/窗口行数值）
-- [ ] T4.2 README：magpie 章节（本地/远程配置示例、端点、短名表覆盖选项）、平台表、0.2.0
+- [x] T4.2 README：magpie 章节（本地/远程配置示例、端点、短名表覆盖选项）、平台表、0.2.0
 - [x] T4.3 oracle 代码闸：git diff + 测试证据交 oracle review，P0/P1 修复后重跑
 - [ ] T4.4 commit（分批：数据层/渲染层/测试/文档）+ push github；`openspec archive magpie-provider-support`
 
@@ -57,7 +57,7 @@
 - P2 采纳：localhost 大小写不敏感、空 baseURL 回落本地默认、4h/1h/小时短名、#n 编号预先计数。
 - P2 第二轮（本 commit）：charColumns 加固（⚠▶✓/VS/ZWJ/emoji 扩充保守 2 列，▼▸●▏保持 1 列）、
   message.updated ≥5s 节流 /concurrency 补采（● 不再靠 60s 轮询撞运气）、L3 展开尾段无空格紧凑形。
-- P2 仍缓办：README（T4.2）、spec delta 的 /v1/magpie/* 路径修正、MagpieSnapshot 独立类型消除
-  两处 cast、L3 行传 now() 函数、视图函数抽离 src/ui/magpie-view.ts。
+- P2 仍缓办：MagpieSnapshot 独立类型消除两处 cast、L3 行传 now() 函数、
+  视图函数抽离 src/ui/magpie-view.ts（panel 与测试同源化）。
 - 未采纳：断言门「先红后绿」变异复跑（本轮时间盒；核心门已覆盖 parser/adapter/宽度，
   视图函数抽离 src/ui/magpie-view.ts 与 panel 同源化留待下轮）。
