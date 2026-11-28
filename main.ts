@@ -656,11 +656,50 @@ const tui: TuiPlugin = async (api, options) => {
   trace(`合并后 provider 条目: ${getProviders().map((p) => `${p.id}${p.baseURL ? "(有baseURL)" : ""}`).join(",") || "(无)"}`)
   const dataNS = asRecord(asRecord(api)?.data)
   const dataOn = dataNS?.on as ((e: string, cb: () => void) => unknown) | undefined
+  // magpie 路由观测的事件驱动补采（design D6 / T1.5）：在途请求只持续 3.5-43s，
+  // 靠 60s 轮询去撞命中率只有 5%-70%。message.updated 在问答期间高频触发，
+  // 节流 ≥5s 补采一次 /concurrency（677B），把「●」从碰运气变成发消息后几秒内点亮。
+  let lastConcurrencyProbe = 0
+  const probeConcurrency = (): void => {
+    const nowMs = Date.now()
+    if (nowMs - lastConcurrencyProbe < 5_000) return
+    if (detectedProviderID !== "magpie") return
+    lastConcurrencyProbe = nowMs
+    void (async () => {
+      try {
+        const adapter = adapterForProviderId("magpie")
+        if (!adapter) return
+        const q = (await fetchQuota(adapter, getProviders(), { modelID: detectedModelID })) as {
+          magpie?: { route?: { provider?: string; activeNow: boolean }; activeGroups?: Array<{ group: string; provider: string }> }
+        }
+        const mag = q.magpie
+        if (!mag) return
+        // 只更新路由/活跃组观测，额度窗口仍走 60s 主轮询（kept=1 缓存账本）
+        for (const g of mag.activeGroups ?? []) {
+          magpieGroupSeen.set(g.group, { provider: g.provider, lastSeen: Date.now() })
+        }
+        const cur = snapshot()
+        const quota = cur?.quota as { magpie?: NonNullable<unknown> } | undefined
+        if (quota?.magpie && cur) {
+          const m = quota.magpie as { route?: { provider?: string; activeNow: boolean; observedAt: number }; activeGroups?: unknown }
+          m.route = { provider: mag.route?.provider, activeNow: mag.route?.activeNow === true, observedAt: mag.route?.activeNow === true ? Date.now() : m.route?.observedAt ?? 0 }
+          m.activeGroups = mag.activeGroups ?? []
+          // 触发面板重渲染（snapshot 引用未变，靠 setSnapshot 换个壳）
+          setSnapshot({ ...cur, fetchedAt: cur.fetchedAt })
+        }
+      } catch {
+        // 补采失败静默：路由沿用上次，无 ●（design D11 同款语义）
+      }
+    })()
+  }
   const offs = (
     guard("data.on", () =>
       typeof dataOn === "function"
         ? [
-            dataOn.call(dataNS, "message.updated", () => void load(false)),
+            dataOn.call(dataNS, "message.updated", () => {
+              probeConcurrency()
+              void load(false)
+            }),
             dataOn.call(dataNS, "session.updated", () => void load(false)),
             dataOn.call(dataNS, "session.idle", () => void load(true)),
           ]

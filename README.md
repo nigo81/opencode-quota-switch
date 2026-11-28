@@ -2,7 +2,7 @@
 
 OpenCode v2 TUI 插件：**侧边栏自动跟随当前会话正在用的 provider** 显示套餐用量。
 
-切到 MiniMax 就显示 MiniMax，切到 GLM 就显示 GLM —— 不用手动切开关。
+切到 MiniMax 就显示 MiniMax，切到 GLM 就显示 GLM，配置了 [magpie](https://github.com/yetone/magpie) 网关就显示「当前路由账号 + 全池账号额度」—— 不用手动切开关。
 
 ![GLM 面板](docs/screenshot-glm.png)
 
@@ -23,6 +23,17 @@ OpenCode v2 TUI 插件：**侧边栏自动跟随当前会话正在用的 provide
 | **Kimi for Coding**<br>`kimi-for-coding` | 周窗口（+ 接口返回的其它窗口 · 月消金额） | `api.kimi.com/coding/v1/usages` | ✅ 实测跑通 |
 | **DeepSeek**<br>`deepseek` | 仅账户余额 | `api.deepseek.com/user/balance` | ✅ 实测跑通 |
 | **OpenCode Go**<br>`opencode-go` | 5h · 周 · 月三窗口 | `opencode.ai/zen/go/v1/usage` | ⚠️ 已实现，成功路径待验证 |
+| **Magpie 网关**<br>`magpie` | 池健康 · 当前路由 + 最紧 2 窗口 · 活跃模型组 · 折叠的多账号明细 | `<你的网关>/v1/magpie/quotas?kept=1` + `concurrency` + `limit` | ✅ 实测跑通（本地+远程） |
+
+**Magpie（本地/远程 AI 网关，聚合 20+ 上游订阅）**：baseURL 和 apiKey 从 `~/.config/opencode/opencode.json(c)` 的 `providers.magpie.settings` 读取（本地网关 apiKey 可以填 `magpie` 占位；远程网关填 gateway key）。与五家「单账号」面板不同，magpie 面板显示：
+
+- **池健康**：`可用 12/15 · 耗尽 3`（多少上游账号还有额度）
+- **当前路由**：路由组实际由哪个上游账号服务（`tier-fast · ZCode ●`，`●` = 此刻有在途请求）
+- **最紧 2 窗口**：该账号的 5h/周窗口进度条 + 重置倒计时（已用% 极性与五家一致）
+- **活跃模型组**：多个 agent 用不同模型时各组一行（`group/tier-max → zhipu`）
+- **账号明细**（折叠）：全部上游账号的单行列表，路由账号置顶、按已用% 分桶排序
+
+轮询一律带 `kept=1`（读网关缓存，不触发厂商查询，约 15KB/分钟）；`/v1/magpie/admin/*` 不碰。
 
 **OpenCode Go 需要你登录过才会激活**：`opencode auth login opencode-go`。本仓库的开发机上没有该订阅，代码只验证到了 401 鉴权失败分支，200 成功响应的字段名取自社区实现 —— 首次拿到 key 后请对照真实 body 校对 `src/parsers/opencode-go.ts` 的 `WINDOW_LABELS`，并观察面板自动刷新确认。
 
@@ -159,7 +170,7 @@ src/ui/panel.tsx               Solid 面板渲染进 api.ui.slot({prepend:"sideb
 | option | 默认 | 说明 |
 |---|---|---|
 | `intervalMs` | `60000` | 拉取间隔，下限 15000 |
-| `providers` | 全部 | 白名单，值为 adapter id（`glm`/`minimax`/`kimi`/`deepseek`/`opencode-go`）或展示名 |
+| `providers` | 全部 | 白名单，值为 adapter id（`glm`/`minimax`/`kimi`/`deepseek`/`opencode-go`/`magpie`）或展示名 |
 | `title` | 按 provider 自动 | 面板标题前缀 |
 
 ## 扩展新 provider

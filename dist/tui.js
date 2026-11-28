@@ -1720,6 +1720,12 @@ function charColumns(c) {
   if (code < 32) return 0;
   if (code < 127) return 1;
   if (code < 160) return 0;
+  if (code === 9654 || // ▶（历史 FOLD_SHUT，已换 ▸，这里保守兜住）
+  code >= 9728 && code <= 10175 || // Misc Symbols / Dingbats（⚠✓✔✗…）
+  code >= 65024 && code <= 65039 || // Variation Selectors
+  code >= 127744 && code <= 129791 || // Emoji pictographs 扩充
+  code === 8205)
+    return 2;
   if (code >= 4352 && code <= 4447 || // Hangul Jamo
   code >= 11904 && code <= 42191 || // CJK Radicals … Yi
   code >= 44032 && code <= 55203 || // Hangul
@@ -2267,7 +2273,7 @@ function QuotaPanel(props) {
     const routedKeys = new Set(m.accounts.filter((a) => a.provider === m.route.provider).map((a) => a.key));
     const l3Head = () => l3Open() ? `\u25BE \u8D26\u53F7 ${l3.length}` : `\u25B8 \u8D26\u53F7 ${magpieHeadline(m)}`;
     const l3Tail = () => {
-      if (l3Open()) return m.noWindowAccounts.length > 0 ? `\xB7 \u65E0\u6570\u636E ${m.noWindowAccounts.length}` : "";
+      if (l3Open()) return m.noWindowAccounts.length > 0 ? `\xB7 \u65E0\u6570\u636E${m.noWindowAccounts.length}` : "";
       const others = Math.max(0, l3.length - 1);
       return others > 0 ? `\xB7 \u53E6 ${others}` : "";
     };
@@ -3097,10 +3103,41 @@ var tui = async (api, options) => {
     trace(`\u5408\u5E76\u540E provider \u6761\u76EE: ${getProviders().map((p) => `${p.id}${p.baseURL ? "(\u6709baseURL)" : ""}`).join(",") || "(\u65E0)"}`);
     const dataNS = asRecord2(asRecord2(api)?.data);
     const dataOn = dataNS?.on;
+    let lastConcurrencyProbe = 0;
+    const probeConcurrency = () => {
+      const nowMs = Date.now();
+      if (nowMs - lastConcurrencyProbe < 5e3) return;
+      if (detectedProviderID !== "magpie") return;
+      lastConcurrencyProbe = nowMs;
+      void (async () => {
+        try {
+          const adapter = adapterForProviderId("magpie");
+          if (!adapter) return;
+          const q = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID });
+          const mag = q.magpie;
+          if (!mag) return;
+          for (const g of mag.activeGroups ?? []) {
+            magpieGroupSeen.set(g.group, { provider: g.provider, lastSeen: Date.now() });
+          }
+          const cur = snapshot();
+          const quota = cur?.quota;
+          if (quota?.magpie && cur) {
+            const m = quota.magpie;
+            m.route = { provider: mag.route?.provider, activeNow: mag.route?.activeNow === true, observedAt: mag.route?.activeNow === true ? Date.now() : m.route?.observedAt ?? 0 };
+            m.activeGroups = mag.activeGroups ?? [];
+            setSnapshot({ ...cur, fetchedAt: cur.fetchedAt });
+          }
+        } catch {
+        }
+      })();
+    };
     const offs = (guard(
       "data.on",
       () => typeof dataOn === "function" ? [
-        dataOn.call(dataNS, "message.updated", () => void load2(false)),
+        dataOn.call(dataNS, "message.updated", () => {
+          probeConcurrency();
+          void load2(false);
+        }),
         dataOn.call(dataNS, "session.updated", () => void load2(false)),
         dataOn.call(dataNS, "session.idle", () => void load2(true))
       ] : []

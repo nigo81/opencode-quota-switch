@@ -18,7 +18,7 @@
 
 ## Phase 2：渲染层（MVP 版式）
 
-- [ ] T2.1 `src/ui/widgets.ts`：charColumns 加固（emoji 区段/零宽符保守多算）；FOLD_SHUT `▶`→`▸`；progressBar 半格 `▏`
+- [x] T2.1 `src/ui/widgets.ts`：charColumns 加固（emoji 区段/零宽符保守多算）；FOLD_SHUT `▶`→`▸`；progressBar 半格 `▏`
 - [x] T2.2 MagpiePanel：默认视图（L0/池健康/路由行/最紧2窗口/活跃组行/条件行/L3 折叠头）按 proposal 版式；折叠态 headline（D7 算法）；展开 L3（排序 D8、#n 判别符、尾行计数）
 - [x] T2.3 失败降级：magpie 分支保留上次快照 + 时钟 warning（D11，五家行为不动）
 - [ ] T2.4 窄侧栏降级：17-23 列去倒计时 → ≤16 去条 → 最窄只标题+池行（列宽预算内先砍后折）
@@ -55,7 +55,9 @@
 - P1-7 配置源只合并 magpie 条目（五家端点解析不变，验收判据 5 达成）。
 - P1-8 L3 头行分段拼装 + 放不下丢尾段。
 - P2 采纳：localhost 大小写不敏感、空 baseURL 回落本地默认、4h/1h/小时短名、#n 编号预先计数。
-- P2 缓办（归档前处理）：charColumns 加固（T2.1）、message.updated 5s 节流补采、README（T4.2）、
-  spec delta 的 /v1/magpie/* 路径修正、MagpieSnapshot 独立类型消除两处 cast、L3 行传 now() 函数。
+- P2 第二轮（本 commit）：charColumns 加固（⚠▶✓/VS/ZWJ/emoji 扩充保守 2 列，▼▸●▏保持 1 列）、
+  message.updated ≥5s 节流 /concurrency 补采（● 不再靠 60s 轮询撞运气）、L3 展开尾段无空格紧凑形。
+- P2 仍缓办：README（T4.2）、spec delta 的 /v1/magpie/* 路径修正、MagpieSnapshot 独立类型消除
+  两处 cast、L3 行传 now() 函数、视图函数抽离 src/ui/magpie-view.ts。
 - 未采纳：断言门「先红后绿」变异复跑（本轮时间盒；核心门已覆盖 parser/adapter/宽度，
   视图函数抽离 src/ui/magpie-view.ts 与 panel 同源化留待下轮）。

@@ -444,7 +444,8 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
       rows.push(<Notice icon="!" text={`密钥 ${m.keyLimit.key} 受限`} fg={pal().error} />)
     }
 
-    // 路由行：● = 本次快照有在途；未观测显示「路由待观测」；空闲去 ● 不删行
+    // 路由行：● = 最近一次 concurrency 快照有在途（事件驱动补采，D6）；
+    // 空闲去 ● 不删行；未观测显示「路由待观测」
     const routeLabel = m.route.provider
       ? `${magpieRouteModelLabel()} · ${m.route.provider}`
       : "路由待观测"
@@ -493,7 +494,7 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
     const routedKeys = new Set(m.accounts.filter((a) => a.provider === m.route.provider).map((a) => a.key))
     const l3Head = (): string => (l3Open() ? `▾ 账号 ${l3.length}` : `▸ 账号 ${magpieHeadline(m)}`)
     const l3Tail = (): string => {
-      if (l3Open()) return m.noWindowAccounts.length > 0 ? `· 无数据 ${m.noWindowAccounts.length}` : ""
+      if (l3Open()) return m.noWindowAccounts.length > 0 ? `· 无数据${m.noWindowAccounts.length}` : ""
       const others = Math.max(0, l3.length - 1)
       return others > 0 ? `· 另 ${others}` : ""
     }

@@ -23,7 +23,7 @@ magpie 的 baseURL 与 apiKey SHALL 从 opencode 配置文件（`opencode.json`/
 #### Scenario: 远程网关
 
 - **GIVEN** `providers.magpie.settings.baseURL = "https://host:999/v1"` 且 apiKey 有效
-- **THEN** 统计端点为 `https://host:999/magpie/*`，请求带该 key
+- **THEN** 统计端点为 `https://host:999/v1/magpie/*`，请求带该 key
 
 #### Scenario: 本地网关无 key
 

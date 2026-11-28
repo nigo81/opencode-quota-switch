@@ -20,7 +20,7 @@ function rows(gauge: number, state: { route?: boolean; l3?: boolean; keyLimited?
   out.push(`[${"█".repeat(2)}${"░".repeat(barW - 2)}]   8%`)
   out.push(`重置: 3h 28m`)
   // 折叠头：宽侧栏显示 headline 摘要；窄侧栏（panel 的「宁可少显示也不折行」）只留计数
-  out.push(state.l3 ? `▾ 账号 15 · 无数据 9` : gauge >= 26 ? `▸ 账号 15/20 · 另 19` : `▸ 账号 20`)
+  out.push(state.l3 ? `▾ 账号 15·无数据9` : gauge >= 26 ? `▸ 账号 15/20 · 另 19` : `▸ 账号 20`)
   if (state.l3) {
     out.push(`●${truncateVisual("ZCode", 8)} ${truncateVisual("5h", 4)} ███░  96%`)
     out.push(` ${truncateVisual("小浣熊#1", 8)} ${truncateVisual("日池", 4)} ▏░░░   2%`)
@@ -55,10 +55,14 @@ test("列宽门：安全字符集在三口径下都是 1 列（CJK 除外，恒 
     assert.equal(charColumns(c), 1, `符号 ${c} (U+${c.codePointAt(0)!.toString(16)}) 应为 1 列`)
   }
   assert.equal(charColumns("账"), 2)
-  // ⚠(U+26A0) / ▶(U+25B6)：本仓 charColumns 恰好算 1 列，但宿主 Bun.stringWidth 按
-  // emoji-regex 算 2 列——两种口径不一致正是折行串位的根源，因此禁止用于面板行。
-  assert.equal(charColumns("⚠"), 1, "本仓口径 1 列；正因与宿主 2 列口径不一致才禁用")
-  assert.equal(charColumns("▶"), 1, "本仓口径 1 列；已换成 ▸ 避开跨口径漂移")
+  // ⚠(U+26A0) / ▶(U+25B6)：charColumns 加固后（T2.1）按 2 列保守处理——
+  // 宿主 Bun.stringWidth 的 emoji-regex 口径把它们算宽，本仓多算只会提前截断不会折行
+  assert.equal(charColumns("⚠"), 2, "加固后保守 2 列")
+  assert.equal(charColumns("▶"), 2, "加固后保守 2 列；面板拼装仍禁用（已换 ▸）")
+  assert.equal(charColumns("✓"), 2, "Dingbats 区，网关返回的账号标签可能带")
+  assert.equal(charColumns("▸"), 1, "▸(U+25B8) 在高风险区段外，安全")
+  assert.equal(charColumns("●"), 1, "●(U+25CF) 安全")
+  assert.equal(charColumns("▏"), 1, "▏(U+258F) 安全")
 })
 
 test("短名边界：超长 provider/窗口名截断后不超预算", () => {

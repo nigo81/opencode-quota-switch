@@ -7,12 +7,32 @@
  * "周配额" 是 6 列、"MCP" 是 3 列，padEnd 按码点数补齐会错位。
  */
 
-/** 单个码点的终端列宽。CJK 统一表意区、全角区、emoji 一律 2 列。 */
+/**
+ * 单个码点的终端列宽。CJK 统一表意区、全角区、emoji 一律 2 列。
+ *
+ * 口径分歧警示（oracle 评审 P2/T2.1 加固）：宿主二进制里嵌的 Bun.stringWidth 与
+ * string-width@7 按 emoji-regex 判宽——⚠(U+26A0)、▶(U+25B6)、✓ 等符号被它们算 2 列
+ * 或带零宽组合符算 0 列，而本函数算 1 列。两侧不一致就会「本仓算着放得下、宿主渲染折行」。
+ * 加固原则：宁可多算（提前截断），不可少算（折行串位）。所以 emoji-regex 高风险区段
+ * （Misc Symbols/ pictographs 扩充、变体选择符、零宽连接符、组合符）一律按 2 列保守处理。
+ */
 export function charColumns(c: string): number {
   const code = c.codePointAt(0) ?? 0
   if (code < 32) return 0
   if (code < 127) return 1
   if (code < 160) return 0
+  // 高风险符号：宿主 Bun.stringWidth / string-width@7 的 emoji-regex 口径与本仓历史上
+  // 不一致（▶ 算 2 列、✓ 算 2 列、⚠ 带变体选择符更复杂）→ 保守 2 列，面板拼装禁用（D10）。
+  // 范围取「以 2600 起的符号区 + 25B6 单点」：25BC(▼)/25B8(▸)/25CF(●)/258F(▏) 等面板
+  // 在用字形保持 1 列。
+  if (
+    code === 0x25b6 || // ▶（历史 FOLD_SHUT，已换 ▸，这里保守兜住）
+    (code >= 0x2600 && code <= 0x27bf) || // Misc Symbols / Dingbats（⚠✓✔✗…）
+    (code >= 0xfe00 && code <= 0xfe0f) || // Variation Selectors
+    (code >= 0x1f300 && code <= 0x1faff) || // Emoji pictographs 扩充
+    (code === 0x200d) // ZWJ
+  )
+    return 2
   if (
     (code >= 4352 && code <= 4447) || // Hangul Jamo
     (code >= 11904 && code <= 42191) || // CJK Radicals … Yi
