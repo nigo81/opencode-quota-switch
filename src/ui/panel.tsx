@@ -508,6 +508,23 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
     // ③④ 默认窗口行：`5h  ▓░░░░░░░  7%  4h12m` 一行一窗口（周期 ≤7d，按周期升序）
     const wins = magpieDefaultWindows(m, acctRaw)
     for (const w of wins) {
+      // 积分池窗口（有绝对量）：显示 已用/总量——「100% 还能用」的答案是赠额还有量，
+      // 百分比在这类窗口上不如绝对数直观
+      if (w.limitNum !== undefined && w.usedNum !== undefined) {
+        const frac = `${Math.round(w.usedNum)}/${Math.round(w.limitNum)}`
+        const cd = shortCountdown(w)
+        const cdText = cd === "" ? "" : (" ".repeat(Math.max(1, gauge() - 4 - 1 - visualWidth(frac) - 1 - visualWidth(cd))) + cd)
+        rows.push(
+          <text>
+            <span style={{ fg: pal().muted }}>{truncateVisual(w.label, 4)}</span>
+            <span style={{ fg: quotaColor(w.usedPct, pal()) }}>{" " + frac}</span>
+            <Show when={cdText}>
+              <span style={{ fg: pal().muted }}>{cdText}</span>
+            </Show>
+          </text>,
+        )
+        continue
+      }
       const pctText = `${Math.round(w.usedPct)}%`.padStart(4)
       const barWidth = Math.max(1, Math.min(8, gauge() - 4 - 2 - 4 - 2 - 5))
       const bar = progressBar(w.usedPct, barWidth)

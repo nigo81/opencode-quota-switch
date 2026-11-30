@@ -64,6 +64,10 @@ export type MagpieWindow = {
   label: string
   /** 已用百分比 0-100（clamp 后） */
   usedPct: number
+  /** 绝对用量（网关 amount 字段，如基础积分 500 / 赠额 834.54）。积分池窗口显示 已用/总量 用 */
+  usedNum?: number
+  /** 绝对总量（网关 limit 字段，如 500 / 2944） */
+  limitNum?: number
   /** 重置/失效时刻（epoch ms）。resetsAt 优先，缺了用 runsOutAt */
   resetAt?: number
   /**

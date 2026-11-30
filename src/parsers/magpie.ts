@@ -132,10 +132,17 @@ export function parseMagpieWindow(raw: RawWindow): MagpieWindow | undefined {
 
   const winName = typeof raw["name"] === "string" ? raw["name"] : "?"
   const { label, cycle } = magpieWindowInfo(winName)
+  // 积分池 refine：带 resetsAt 的基础积分（如 workbuddy Credits，每日刷新）语义上是
+  // 短周期窗口——100% 只代表「今晚 24 点前基础分用完」，该进默认视图如实显示；
+  // 赠额（runsOutAt）/合计保持 pool 不动
+  const resetMs0 = timeToMs(raw["resetsAt"])
+  const effCycle = label === "积分" && resetMs0 !== undefined ? "short" : cycle
   return {
     name: winName,
     label,
-    cycle,
+    cycle: effCycle,
+    usedNum: toNum(raw["amount"]),
+    limitNum: toNum(raw["limit"]),
     usedPct,
     resetAt: resetMs ?? runsOutMs,
     resetKind,

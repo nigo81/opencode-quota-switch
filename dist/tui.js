@@ -1209,10 +1209,14 @@ function parseMagpieWindow(raw) {
   const resetKind = resetMs !== void 0 ? "window" : runsOutMs !== void 0 ? "credits-forever" : "unknown";
   const winName = typeof raw["name"] === "string" ? raw["name"] : "?";
   const { label, cycle } = magpieWindowInfo(winName);
+  const resetMs0 = timeToMs(raw["resetsAt"]);
+  const effCycle = label === "\u79EF\u5206" && resetMs0 !== void 0 ? "short" : cycle;
   return {
     name: winName,
     label,
-    cycle,
+    cycle: effCycle,
+    usedNum: toNum(raw["amount"]),
+    limitNum: toNum(raw["limit"]),
     usedPct,
     resetAt: resetMs ?? runsOutMs,
     resetKind
@@ -2430,48 +2434,86 @@ function QuotaPanel(props) {
     })());
     const wins = magpieDefaultWindows(m, acctRaw);
     for (const w of wins) {
+      if (w.limitNum !== void 0 && w.usedNum !== void 0) {
+        const frac = `${Math.round(w.usedNum)}/${Math.round(w.limitNum)}`;
+        const cd2 = shortCountdown(w);
+        const cdText2 = cd2 === "" ? "" : " ".repeat(Math.max(1, gauge() - 4 - 1 - visualWidth(frac) - 1 - visualWidth(cd2))) + cd2;
+        rows.push((() => {
+          var _el$28 = _$createElement("text"), _el$29 = _$createElement("span"), _el$30 = _$createElement("span");
+          _$insertNode(_el$28, _el$29);
+          _$insertNode(_el$28, _el$30);
+          _$insert(_el$29, () => truncateVisual(w.label, 4));
+          _$insert(_el$30, " " + frac);
+          _$insert(_el$28, _$createComponent(Show, {
+            when: cdText2,
+            get children() {
+              var _el$31 = _$createElement("span");
+              _$insert(_el$31, cdText2);
+              _$effect((_$p) => _$setProp(_el$31, "style", {
+                fg: pal().muted
+              }, _$p));
+              return _el$31;
+            }
+          }), null);
+          _$effect((_p$) => {
+            var _v$5 = {
+              fg: pal().muted
+            }, _v$6 = {
+              fg: quotaColor(w.usedPct, pal())
+            };
+            _v$5 !== _p$.e && (_p$.e = _$setProp(_el$29, "style", _v$5, _p$.e));
+            _v$6 !== _p$.t && (_p$.t = _$setProp(_el$30, "style", _v$6, _p$.t));
+            return _p$;
+          }, {
+            e: void 0,
+            t: void 0
+          });
+          return _el$28;
+        })());
+        continue;
+      }
       const pctText = `${Math.round(w.usedPct)}%`.padStart(4);
       const barWidth = Math.max(1, Math.min(8, gauge() - 4 - 2 - 4 - 2 - 5));
       const bar = progressBar(w.usedPct, barWidth);
       const cd = shortCountdown(w);
       const cdText = cd === "" ? "" : " ".repeat(Math.max(1, gauge() - 4 - 1 - barWidth - 1 - 4 - 1 - visualWidth(cd))) + cd;
       rows.push((() => {
-        var _el$28 = _$createElement("text"), _el$29 = _$createElement("span"), _el$30 = _$createElement("span"), _el$31 = _$createElement("span");
-        _$insertNode(_el$28, _el$29);
-        _$insertNode(_el$28, _el$30);
-        _$insertNode(_el$28, _el$31);
-        _$insert(_el$29, () => truncateVisual(w.label, 4));
-        _$insert(_el$30, " " + bar);
-        _$insert(_el$31, " " + pctText);
-        _$insert(_el$28, _$createComponent(Show, {
+        var _el$32 = _$createElement("text"), _el$33 = _$createElement("span"), _el$34 = _$createElement("span"), _el$35 = _$createElement("span");
+        _$insertNode(_el$32, _el$33);
+        _$insertNode(_el$32, _el$34);
+        _$insertNode(_el$32, _el$35);
+        _$insert(_el$33, () => truncateVisual(w.label, 4));
+        _$insert(_el$34, " " + bar);
+        _$insert(_el$35, " " + pctText);
+        _$insert(_el$32, _$createComponent(Show, {
           when: cdText,
           get children() {
-            var _el$32 = _$createElement("span");
-            _$insert(_el$32, cdText);
-            _$effect((_$p) => _$setProp(_el$32, "style", {
+            var _el$36 = _$createElement("span");
+            _$insert(_el$36, cdText);
+            _$effect((_$p) => _$setProp(_el$36, "style", {
               fg: pal().muted
             }, _$p));
-            return _el$32;
+            return _el$36;
           }
         }), null);
         _$effect((_p$) => {
-          var _v$5 = {
+          var _v$7 = {
             fg: pal().muted
-          }, _v$6 = {
+          }, _v$8 = {
             fg: pal().text
-          }, _v$7 = {
+          }, _v$9 = {
             fg: quotaColor(w.usedPct, pal())
           };
-          _v$5 !== _p$.e && (_p$.e = _$setProp(_el$29, "style", _v$5, _p$.e));
-          _v$6 !== _p$.t && (_p$.t = _$setProp(_el$30, "style", _v$6, _p$.t));
-          _v$7 !== _p$.a && (_p$.a = _$setProp(_el$31, "style", _v$7, _p$.a));
+          _v$7 !== _p$.e && (_p$.e = _$setProp(_el$33, "style", _v$7, _p$.e));
+          _v$8 !== _p$.t && (_p$.t = _$setProp(_el$34, "style", _v$8, _p$.t));
+          _v$9 !== _p$.a && (_p$.a = _$setProp(_el$35, "style", _v$9, _p$.a));
           return _p$;
         }, {
           e: void 0,
           t: void 0,
           a: void 0
         });
-        return _el$28;
+        return _el$32;
       })());
     }
     if (acctRaw !== void 0 && wins.length === 0) {
@@ -2485,26 +2527,26 @@ function QuotaPanel(props) {
     }
     const poolLine = `\u8D26\u53F7\u6C60 ${m.pool.usable}/${m.pool.total} \u53EF\u7528`;
     rows.push((() => {
-      var _el$33 = _$createElement("text"), _el$34 = _$createElement("span"), _el$35 = _$createElement("span");
-      _$insertNode(_el$33, _el$34);
-      _$insertNode(_el$33, _el$35);
-      _$setProp(_el$33, "onMouseUp", toggleL3);
-      _$insert(_el$34, () => l3Open() ? FOLD_SUB_OPEN : FOLD_SUB_SHUT);
-      _$insert(_el$35, () => truncateVisual(poolLine, gauge() - 2));
+      var _el$37 = _$createElement("text"), _el$38 = _$createElement("span"), _el$39 = _$createElement("span");
+      _$insertNode(_el$37, _el$38);
+      _$insertNode(_el$37, _el$39);
+      _$setProp(_el$37, "onMouseUp", toggleL3);
+      _$insert(_el$38, () => l3Open() ? FOLD_SUB_OPEN : FOLD_SUB_SHUT);
+      _$insert(_el$39, () => truncateVisual(poolLine, gauge() - 2));
       _$effect((_p$) => {
-        var _v$8 = {
+        var _v$0 = {
           fg: pal().muted
-        }, _v$9 = {
+        }, _v$1 = {
           fg: m.pool.usable < m.pool.total ? pal().warning : pal().success
         };
-        _v$8 !== _p$.e && (_p$.e = _$setProp(_el$34, "style", _v$8, _p$.e));
-        _v$9 !== _p$.t && (_p$.t = _$setProp(_el$35, "style", _v$9, _p$.t));
+        _v$0 !== _p$.e && (_p$.e = _$setProp(_el$38, "style", _v$0, _p$.e));
+        _v$1 !== _p$.t && (_p$.t = _$setProp(_el$39, "style", _v$1, _p$.t));
         return _p$;
       }, {
         e: void 0,
         t: void 0
       });
-      return _el$33;
+      return _el$37;
     })());
     if (l3Open()) {
       const l3rows = magpieL3Rows(m);
@@ -2512,13 +2554,13 @@ function QuotaPanel(props) {
       const shown = l3rows.slice(0, MAX);
       for (const r of shown) {
         rows.push((() => {
-          var _el$36 = _$createElement("text"), _el$37 = _$createElement("span");
-          _$insertNode(_el$36, _el$37);
-          _$insert(_el$37, () => truncateVisual(r.text, gauge()));
-          _$effect((_$p) => _$setProp(_el$37, "style", {
+          var _el$40 = _$createElement("text"), _el$41 = _$createElement("span");
+          _$insertNode(_el$40, _el$41);
+          _$insert(_el$41, () => truncateVisual(r.text, gauge()));
+          _$effect((_$p) => _$setProp(_el$41, "style", {
             fg: r.muted ? pal().muted : r.routed ? pal().accent : pal().info
           }, _$p));
-          return _el$36;
+          return _el$40;
         })());
       }
       const subs = props.subModels?.() ?? [];
@@ -2526,35 +2568,35 @@ function QuotaPanel(props) {
         const shortModel = sm.model.includes("/") ? sm.model.slice(sm.model.indexOf("/") + 1) : sm.model;
         const who = sm.agent ?? "\u5B50\u4EE3\u7406";
         rows.push((() => {
-          var _el$38 = _$createElement("text"), _el$39 = _$createElement("span");
-          _$insertNode(_el$38, _el$39);
-          _$insert(_el$39, () => truncateVisual(` ${who} \u2192 ${shortModel}`, gauge()));
-          _$effect((_$p) => _$setProp(_el$39, "style", {
-            fg: pal().muted
-          }, _$p));
-          return _el$38;
-        })());
-      }
-      if (subs.length > 2) {
-        rows.push((() => {
-          var _el$40 = _$createElement("text"), _el$41 = _$createElement("span");
-          _$insertNode(_el$40, _el$41);
-          _$insert(_el$41, () => ` \u53E6 ${subs.length - 2} \u4E2A\u5B50\u6A21\u578B`);
-          _$effect((_$p) => _$setProp(_el$41, "style", {
-            fg: pal().muted
-          }, _$p));
-          return _el$40;
-        })());
-      }
-      for (const f of magpieL3Footers(m, shown.length)) {
-        rows.push((() => {
           var _el$42 = _$createElement("text"), _el$43 = _$createElement("span");
           _$insertNode(_el$42, _el$43);
-          _$insert(_el$43, () => truncateVisual(f, gauge()));
+          _$insert(_el$43, () => truncateVisual(` ${who} \u2192 ${shortModel}`, gauge()));
           _$effect((_$p) => _$setProp(_el$43, "style", {
             fg: pal().muted
           }, _$p));
           return _el$42;
+        })());
+      }
+      if (subs.length > 2) {
+        rows.push((() => {
+          var _el$44 = _$createElement("text"), _el$45 = _$createElement("span");
+          _$insertNode(_el$44, _el$45);
+          _$insert(_el$45, () => ` \u53E6 ${subs.length - 2} \u4E2A\u5B50\u6A21\u578B`);
+          _$effect((_$p) => _$setProp(_el$45, "style", {
+            fg: pal().muted
+          }, _$p));
+          return _el$44;
+        })());
+      }
+      for (const f of magpieL3Footers(m, shown.length)) {
+        rows.push((() => {
+          var _el$46 = _$createElement("text"), _el$47 = _$createElement("span");
+          _$insertNode(_el$46, _el$47);
+          _$insert(_el$47, () => truncateVisual(f, gauge()));
+          _$effect((_$p) => _$setProp(_el$47, "style", {
+            fg: pal().muted
+          }, _$p));
+          return _el$46;
         })());
       }
     }
@@ -2659,11 +2701,11 @@ function QuotaPanel(props) {
     return rows;
   };
   return (() => {
-    var _el$44 = _$createElement("box"), _el$45 = _$createElement("text"), _el$46 = _$createElement("span"), _el$47 = _$createElement("span");
-    _$insertNode(_el$44, _el$45);
+    var _el$48 = _$createElement("box"), _el$49 = _$createElement("text"), _el$50 = _$createElement("span"), _el$51 = _$createElement("span");
+    _$insertNode(_el$48, _el$49);
     var _ref$ = boxEl;
-    typeof _ref$ === "function" ? _$use(_ref$, _el$44) : boxEl = _el$44;
-    _$spread(_el$44, _$mergeProps(borderProps, {
+    typeof _ref$ === "function" ? _$use(_ref$, _el$48) : boxEl = _el$48;
+    _$spread(_el$48, _$mergeProps(borderProps, {
       "paddingTop": 0,
       "paddingBottom": 0,
       get paddingLeft() {
@@ -2676,77 +2718,77 @@ function QuotaPanel(props) {
       "gap": 0,
       "onSizeChange": measure
     }), true);
-    _$insertNode(_el$45, _el$46);
-    _$insertNode(_el$45, _el$47);
-    _$setProp(_el$45, "onMouseUp", toggle);
-    _$insert(_el$46, () => open() ? FOLD_OPEN : FOLD_SHUT);
-    _$insert(_el$47, headTitle);
-    _$insert(_el$45, _$createComponent(Show, {
+    _$insertNode(_el$49, _el$50);
+    _$insertNode(_el$49, _el$51);
+    _$setProp(_el$49, "onMouseUp", toggle);
+    _$insert(_el$50, () => open() ? FOLD_OPEN : FOLD_SHUT);
+    _$insert(_el$51, headTitle);
+    _$insert(_el$49, _$createComponent(Show, {
       get when() {
         return headMeta();
       },
       get children() {
-        var _el$48 = _$createElement("span");
-        _$insert(_el$48, headMeta);
-        _$effect((_$p) => _$setProp(_el$48, "style", {
+        var _el$52 = _$createElement("span");
+        _$insert(_el$52, headMeta);
+        _$effect((_$p) => _$setProp(_el$52, "style", {
           fg: dimColor(pal().muted, 0.6)
         }, _$p));
-        return _el$48;
+        return _el$52;
       }
     }), null);
-    _$insert(_el$45, _$createComponent(Show, {
+    _$insert(_el$49, _$createComponent(Show, {
       get when() {
         return _$memo(() => !!(open() && headClock()))() && headPad();
       },
       get children() {
-        var _el$49 = _$createElement("span");
-        _$insert(_el$49, () => headPad() + headClock());
-        _$effect((_$p) => _$setProp(_el$49, "style", {
+        var _el$53 = _$createElement("span");
+        _$insert(_el$53, () => headPad() + headClock());
+        _$effect((_$p) => _$setProp(_el$53, "style", {
           fg: snap()?.stale === true ? pal().warning : dimColor(pal().muted, 0.7)
         }, _$p));
-        return _el$49;
+        return _el$53;
       }
     }), null);
-    _$insert(_el$45, _$createComponent(Show, {
+    _$insert(_el$49, _$createComponent(Show, {
       get when() {
         return _$memo(() => !!(!open() && foldedPct()))() && foldedPad();
       },
       get children() {
-        var _el$50 = _$createElement("span");
-        _$insert(_el$50, () => foldedPad() + foldedPct());
-        _$effect((_$p) => _$setProp(_el$50, "style", {
+        var _el$54 = _$createElement("span");
+        _$insert(_el$54, () => foldedPad() + foldedPct());
+        _$effect((_$p) => _$setProp(_el$54, "style", {
           fg: quotaColor(headPct() ?? 0, pal())
         }, _$p));
-        return _el$50;
+        return _el$54;
       }
     }), null);
-    _$insert(_el$44, _$createComponent(Show, {
+    _$insert(_el$48, _$createComponent(Show, {
       get when() {
         return open();
       },
       get children() {
         return [(() => {
-          var _el$51 = _$createElement("text");
-          _$insert(_el$51, sep);
-          _$effect((_$p) => _$setProp(_el$51, "fg", pal().muted, _$p));
-          return _el$51;
+          var _el$55 = _$createElement("text");
+          _$insert(_el$55, sep);
+          _$effect((_$p) => _$setProp(_el$55, "fg", pal().muted, _$p));
+          return _el$55;
         })(), _$memo(() => body())];
       }
     }), null);
     _$effect((_p$) => {
-      var _v$0 = {
+      var _v$10 = {
         fg: pal().muted
-      }, _v$1 = {
+      }, _v$11 = {
         fg: pal().primary
       };
-      _v$0 !== _p$.e && (_p$.e = _$setProp(_el$46, "style", _v$0, _p$.e));
-      _v$1 !== _p$.t && (_p$.t = _$setProp(_el$47, "style", _v$1, _p$.t));
+      _v$10 !== _p$.e && (_p$.e = _$setProp(_el$50, "style", _v$10, _p$.e));
+      _v$11 !== _p$.t && (_p$.t = _$setProp(_el$51, "style", _v$11, _p$.t));
       return _p$;
     }, {
       e: void 0,
       t: void 0
     });
-    return _el$44;
+    return _el$48;
   })();
   function toggle() {
     setOpen((prev) => {
