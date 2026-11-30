@@ -61,3 +61,15 @@
   视图函数抽离 src/ui/magpie-view.ts（panel 与测试同源化）。
 - 未采纳：断言门「先红后绿」变异复跑（本轮时间盒；核心门已覆盖 parser/adapter/宽度，
   视图函数抽离 src/ui/magpie-view.ts 与 panel 同源化留待下轮）。
+
+## 多账号池聚合（oracle 设计 2026-11-30，用户定则「workbuddy 看总积分」）
+
+- 聚合单位 = 同名窗口族（family），跨账号 Σ remaining/Σ limit（只计入有 amount+limit 的账号），% 按 limit 加权
+- Total credits / 总积分 → 短名「合计」+ total 标记；有 Total 族的 provider 默认视图 1 行
+  `合计*3 剩33.6K/40.0K 16%`（基础/赠额单层窗口不进默认视图——用户定则）
+- 无 Total：short 族按 resetAt 升序 ≤2 + pool 补位（已用% 最低优先）；订阅窗无绝对量 → 均值 + 条形
+- 池健康口径统一为主口径窗口（Total 优先）：workbuddy 3 账号不再被基础积分 100% 误判耗尽
+  （测试红→绿反转：exhausted === 3 → === 0）
+- L3 保留逐账号 %（主口径窗口短名），Σ 绝对量由聚合行承担
+- 列宽阶梯：倒计时 → *N → pct → 分母 按序丢弃，永不截断（列宽门覆盖 amount/pct 两形态×四档宽）
+- 遗留：视图函数抽离 src/ui/magpie-view.ts（panel 与列宽门同源化）仍缓办

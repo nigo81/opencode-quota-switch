@@ -15,7 +15,7 @@
 //   判别符用稳定排序后的 #n 序号。
 
 import { asRecord, toNum, timeToMs } from "../parsers/common.js"
-import type { MagpieAccount, MagpieSnapshot, MagpieWindow } from "../types.js"
+import type { MagpieAccount, MagpieSnapshot, MagpieWindow, MagpieWindowFamily } from "../types.js"
 
 // ---------------------------------------------------------------------------
 // 短名表：24 列预算里 provider/窗口名必须压缩到 ≤8/≤5 列。
@@ -56,10 +56,10 @@ const WINDOW_SHORT: WindowShortRule[] = [
   // 类型词（积分池）
   [/^credits?$/i, "积分", "pool"],
   [/^total\s*credits?$/i, "合计", "pool"],
+  [/^总积分$/, "合计", "pool"],
   [/^extra\s*credits?$/i, "赠额", "pool"],
   [/^额度/, "额度", "pool"],
   [/^积分/, "积分", "pool"],
-  [/^总积分$/, "积分", "pool"],
   [/^视频/i, "视频", "pool"],
   [/令牌/, "令牌", "pool"],
   // 长周期窗口（真机截图 2026-11-28：GLM Trial 月窗 → 试用；MCP 月窗 → MCP）
@@ -137,16 +137,98 @@ export function parseMagpieWindow(raw: RawWindow): MagpieWindow | undefined {
   // 赠额（runsOutAt）/合计保持 pool 不动
   const resetMs0 = timeToMs(raw["resetsAt"])
   const effCycle = label === "积分" && resetMs0 !== undefined ? "short" : cycle
+  // Total 窗口（Total credits / 总积分 = 基础+赠额合计）：聚合主口径
+  const isTotal = /^total\s+credits?$/i.test(winName) || winName.trim() === "总积分"
   return {
     name: winName,
     label,
     cycle: effCycle,
+    ...(isTotal ? { total: true as const } : {}),
     usedNum: toNum(raw["amount"]),
     limitNum: toNum(raw["limit"]),
     usedPct,
     resetAt: resetMs ?? runsOutMs,
     resetKind,
   }
+}
+
+/** 主口径窗口（oracle 聚合定则）：有 Total 取 Total，否则最紧窗口。同时驱动默认视图/L3/池健康 */
+export function magpiePrimaryWindow(a: { windows: MagpieWindow[] }): MagpieWindow | undefined {
+  const total = a.windows.find((w) => w.total === true)
+  return total ?? tightestWindow(a.windows)
+}
+
+/**
+ * 同名窗口族聚合（跨账号 Σ remaining/Σ limit，只计入同时有 usedNum+limitNum 的账号）。
+ * 无绝对量的族退化为算术平均已用%；倒计时只在族内 resetAt 全同时给出。
+ */
+export function magpieWindowFamilies(accounts: MagpieAccount[]): MagpieWindowFamily[] {
+  type Acc = {
+    name: string
+    label: string
+    cycle: MagpieWindowFamily["cycle"]
+    total?: true
+    n: number
+    usedNum: number
+    limitNum: number
+    remainingNum: number
+    pctSum: number
+    pctN: number
+    resets: Set<number>
+    resetKind: MagpieWindowFamily["resetKind"]
+  }
+  const fams = new Map<string, Acc>()
+  for (const a of accounts) {
+    for (const w of a.windows) {
+      const key = w.name
+      let f = fams.get(key)
+      if (!f) {
+        f = {
+          name: w.name,
+          label: w.label,
+          cycle: w.cycle,
+          total: w.total,
+          n: 0,
+          usedNum: 0,
+          limitNum: 0,
+          remainingNum: 0,
+          pctSum: 0,
+          pctN: 0,
+          resets: new Set<number>(),
+          resetKind: w.resetKind,
+        }
+        fams.set(key, f)
+      }
+      if (w.usedNum !== undefined && w.limitNum !== undefined && w.limitNum > 0) {
+        f.n += 1
+        f.usedNum += w.usedNum
+        f.limitNum += w.limitNum
+        f.remainingNum += Math.max(0, w.limitNum - w.usedNum)
+      }
+      f.pctSum += w.usedPct
+      f.pctN += 1
+      if (w.resetAt !== undefined) f.resets.add(w.resetAt)
+    }
+  }
+  return [...fams.values()].map((f) => ({
+    name: f.name,
+    label: f.label,
+    counted: f.n,
+    usedNum: f.n > 0 ? f.usedNum : undefined,
+    limitNum: f.n > 0 ? f.limitNum : undefined,
+    remainingNum: f.n > 0 ? f.remainingNum : undefined,
+    usedPct:
+      f.n > 0 && f.limitNum > 0
+        ? Math.max(0, Math.min(100, (f.usedNum / f.limitNum) * 100))
+        : f.pctN > 0
+          ? f.pctSum / f.pctN
+          : 0,
+    resetAt: f.resets.size === 1 ? [...f.resets][0] : undefined,
+    sameReset: f.resets.size <= 1,
+    resetKind: f.resetKind,
+    cycle: f.cycle,
+    ...(f.total ? { total: true as const } : {}),
+  }))
 }
 
 /** 账号的最紧窗口 = 已用% 最高者；并列时已知的重置时刻靠后者更糟（晚恢复）在前 */
@@ -380,10 +462,11 @@ export function parseMagpieSnapshot(input: {
       ? { key: limitRec["key"], limited: limitRec["limited"] === true }
       : undefined
 
-  // 池健康：有窗口的账号里，最紧窗口 remaining<=0（即 usedPct>=100）算耗尽
+  // 池健康：主口径窗口（Total 优先，缺了最紧窗口）已用>=100% 算耗尽——
+  // 基础积分 100% 但赠额还有量的账号不是耗尽（oracle 聚合评审：口径统一）
   let exhausted = 0
   for (const a of accounts) {
-    const t = tightestWindow(a.windows)
+    const t = magpiePrimaryWindow(a)
     if (t && t.usedPct >= 100) exhausted += 1
   }
   const pool = { usable: accounts.length - exhausted, total: accounts.length, exhausted }

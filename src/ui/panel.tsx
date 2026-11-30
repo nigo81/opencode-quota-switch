@@ -21,8 +21,8 @@ import { Show, createEffect, createMemo, createSignal, onCleanup, onMount } from
 import type { JSX } from "@opentui/solid"
 import type { BoxRenderable } from "@opentui/core"
 import type { TuiKV, TuiTheme } from "@opencode-ai/plugin/tui"
-import { magpieProviderShort } from "../parsers/magpie.js"
-import type { MagpieSnapshot, QuotaSnapshot, QuotaWindow } from "../types.js"
+import { magpiePrimaryWindow, magpieProviderShort, magpieWindowFamilies } from "../parsers/magpie.js"
+import type { MagpieSnapshot, MagpieWindowFamily, QuotaSnapshot, QuotaWindow } from "../types.js"
 import {
   formatClockShort,
   formatNumber,
@@ -186,9 +186,9 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
     // 取默认窗口行的 max 而不是最紧窗口——否则折叠态比展开态更吓人）
     const m = magpieSnap()
     if (m) {
-      const wins = magpieDefaultWindows(m)
-      if (wins.length === 0) return 0
-      return wins.reduce((b, w) => (w.usedPct > b ? w.usedPct : b), 0)
+      const winRows = magpieDefaultRows(m)
+      if (winRows.length === 0) return 0
+      return winRows.reduce((b, r) => (r.fam.usedPct > b ? r.fam.usedPct : b), 0)
     }
     for (const w of quota()?.windows ?? []) {
       if (w.usedPct !== undefined) return w.usedPct
@@ -371,52 +371,48 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
    * 量化同样抗 ±0.5% 抖动，但不会把 46% 和 98% 排成邻居；● 负责定位路由号，不钉顶。
    */
   const magpieSorted = (m: MagpieSnapshot): MagpieAccountLike[] => {
-    const quant = (a: MagpieAccountLike): number => Math.floor((magpieTightest(a)?.usedPct ?? 0) / 5) * 5
+    const quant = (a: MagpieAccountLike): number => Math.floor((magpiePrimaryWindow(a)?.usedPct ?? 0) / 5) * 5
     return [...m.accounts].sort((a, b) => {
       const d = quant(b) - quant(a)
       return d !== 0 ? d : a.label.localeCompare(b.label)
     })
   }
 
-  const magpieTightest = (a: MagpieAccountLike): MagpieWindowLike | undefined => {
-    if (a.windows.length === 0) return undefined
-    return a.windows.reduce((worst, w) => (w.usedPct > worst.usedPct ? w : worst), a.windows[0])
-  }
-
   /**
-   * 默认视图窗口选择（designer §三）：当前账号周期 ≤7d 的窗口按周期升序取前 2；
-   * 升级保护：长周期窗口已用 ≥90% 且距重置 >3 天时提升进默认视图。
+   * 默认视图行（oracle 聚合定则 2026-11-30）：多账号 provider 按「池」聚合显示。
+   * 行描述符两形态：amount（有绝对量 → 剩 rem/limit）| pct（订阅窗 → 条+%）。
+   * 路由 provider：有 Total 族 → 1 行合计；否则 short 族（resetAt 升序 ≤2）+ pool 补位 <2；
+   * 单账号走同一算法退化（无 *N）。
    */
-  const magpieDefaultWindows = (m: MagpieSnapshot, providerOverride?: string): MagpieWindowLike[] => {
-    // designer 定稿 §三：路由 provider（含持久化的上次观测兜底）最宽裕账号的
-    // cycle="short" 窗口，按 resetAt 升序取 2；升级保护：long 且 ≥90% 且 >3d 才升级
+  const magpieDefaultRows = (
+    m: MagpieSnapshot,
+    providerOverride?: string,
+  ): Array<{ kind: "amount" | "pct"; fam: MagpieWindowFamily }> => {
     const effective = m.route.provider ?? providerOverride
     const routed = m.accounts.filter((a) => a.provider === effective)
-    const tightestOf = (a: MagpieAccountLike): number =>
-      a.windows.reduce((worst, w) => (w.usedPct > worst ? w.usedPct : worst), 0)
-    const roomiest = [...routed].sort((a, b) => tightestOf(a) - tightestOf(b))[0]
-    const all = (roomiest?.windows ?? []).filter((w) => w.cycle !== "pool")
-    const short = all
-      .filter((w) => w.cycle === "short")
+    const fams = magpieWindowFamilies(routed)
+    const rows: Array<{ kind: "amount" | "pct"; fam: MagpieWindowFamily }> = []
+    const total = fams.find((f) => f.total === true)
+    if (total) {
+      rows.push({ kind: total.limitNum !== undefined ? "amount" : "pct", fam: total })
+      return rows
+    }
+    const short = fams
+      .filter((f) => f.cycle === "short")
       .sort((a, b) => (a.resetAt ?? Infinity) - (b.resetAt ?? Infinity))
       .slice(0, 2)
-    if (short.length < 2) {
-      const upgrade = all
-        .filter((w) => w.cycle === "long")
-        .filter((w) => w.usedPct >= 90)
-        .filter((w) => w.resetAt !== undefined && w.resetAt - now() > 3 * 86_400_000)
-        .sort((a, b) => b.usedPct - a.usedPct)
-      for (const w of upgrade) {
-        if (short.length >= 2) break
-        short.push(w)
+    rows.push(...short.map((f) => ({ kind: (f.limitNum !== undefined ? "amount" : "pct") as "amount" | "pct", fam: f })))
+    // short 不足 2：pool 族补位（最宽裕优先），回答「基础分用完了还有什么可用」
+    if (rows.length < 2) {
+      const pool = fams
+        .filter((f) => f.cycle === "pool" && !rows.some((r) => r.fam.name === f.name))
+        .sort((a, b) => a.usedPct - b.usedPct)
+      for (const f of pool) {
+        if (rows.length >= 2) break
+        rows.push({ kind: f.limitNum !== undefined ? "amount" : "pct", fam: f })
       }
     }
-    // 账号只有 pool 窗口：显示唯一那个，重置列留空
-    if (short.length === 0) {
-      const pool = (roomiest?.windows ?? []).filter((w) => w.cycle === "pool")
-      if (pool.length > 0) short.push(pool[0])
-    }
-    return short
+    return rows
   }
 
   /**
@@ -427,7 +423,7 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
   const magpieL3Rows = (m: MagpieSnapshot): Array<{ text: string; muted: boolean; routed: boolean }> => {
     const routed = m.route.provider
     const items = magpieSorted(m).map((a) => {
-      const t = magpieTightest(a)
+      const t = magpiePrimaryWindow(a)
       const pct = t ? Math.round(t.usedPct) : 0
       const wl = t ? t.label : "额度"
       return { label: a.label, pct, wl, routed: a.provider === routed, dead: pct >= 100 }
@@ -516,35 +512,51 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
     )
 
     // ③④ 默认窗口行：`5h  ▓░░░░░░░  7%  4h12m` 一行一窗口（周期 ≤7d，按周期升序）
-    const wins = magpieDefaultWindows(m, acctRaw)
-    for (const w of wins) {
-      // 积分池窗口（有绝对量）：显示 已用/总量——「100% 还能用」的答案是赠额还有量，
-      // 百分比在这类窗口上不如绝对数直观
-      if (w.limitNum !== undefined && w.usedNum !== undefined) {
-        const frac = `${Math.round(w.usedNum)}/${Math.round(w.limitNum)}`
-        const cd = shortCountdown(w)
-        const cdText = cd === "" ? "" : (" ".repeat(Math.max(1, gauge() - 4 - 1 - visualWidth(frac) - 1 - visualWidth(cd))) + cd)
+    const winRows = magpieDefaultRows(m, acctRaw)
+    for (const { kind, fam } of winRows) {
+      const cd = fam.sameReset && fam.resetAt !== undefined ? shortCountdown({ resetAt: fam.resetAt } as MagpieWindowLike) : ""
+      if (kind === "amount") {
+        // 剩 余/总量（用户定则：看总积分的「实际可用」，「剩」字标极性；% 保持全站已用口径）
+        const rem = formatNumber(fam.remainingNum ?? 0)
+        const lim = formatNumber(fam.limitNum ?? 0)
+        const frac = `剩${rem}/${lim}`
+        const pctText = `${Math.round(fam.usedPct)}%`
+        // 阶梯（oracle §3.6）：放不下先丢倒计时 → *N → pct → 分母，永不截断
+        const star = fam.counted > 1 ? `*${fam.counted}` : ""
+        let label = fam.label + star
+        let line = `${label} ${frac} ${pctText}`
+        if (visualWidth(line) + (cd ? 1 + visualWidth(cd) : 0) <= gauge()) line += cd ? " " + cd : ""
+        else if (star && visualWidth(`${fam.label} ${frac} ${pctText}`) + (cd ? 1 + visualWidth(cd) : 0) <= gauge()) {
+          label = fam.label
+          line = `${label} ${frac} ${pctText}` + (cd ? " " + cd : "")
+        } else if (visualWidth(`${label} ${frac}`) + 1 + 4 <= gauge()) {
+          line = `${label} ${frac} ${pctText}`
+        } else {
+          line = `${label} ${frac}`
+        }
         rows.push(
           <text>
-            <span style={{ fg: pal().muted }}>{truncateVisual(w.label, 4)}</span>
-            <span style={{ fg: quotaColor(w.usedPct, pal()) }}>{" " + frac}</span>
-            <Show when={cdText}>
-              <span style={{ fg: pal().muted }}>{cdText}</span>
+            <span style={{ fg: pal().muted }}>{truncateVisual(label, 6)}</span>
+            <span style={{ fg: quotaColor(fam.usedPct, pal()) }}>{" " + frac}</span>
+            <span style={{ fg: pal().muted }}>{" " + pctText}</span>
+            <Show when={line.endsWith(cd) && cd !== ""}>
+              <span style={{ fg: pal().muted }}>{cd}</span>
             </Show>
           </text>,
         )
         continue
       }
-      const pctText = `${Math.round(w.usedPct)}%`.padStart(4)
-      const barWidth = Math.max(1, Math.min(8, gauge() - 4 - 2 - 4 - 2 - 5))
-      const bar = progressBar(w.usedPct, barWidth)
-      const cd = shortCountdown(w)
-      const cdText = cd === "" ? "" : (" ".repeat(Math.max(1, gauge() - 4 - 1 - barWidth - 1 - 4 - 1 - visualWidth(cd))) + cd)
+      // pct 形态（订阅窗/无绝对量族）：label*N + 条 + % + 倒计时
+      const star = fam.counted > 1 ? `*${fam.counted}` : ""
+      const pctText = `${Math.round(fam.usedPct)}%`.padStart(4)
+      const barWidth = Math.max(1, Math.min(8, gauge() - 4 - 2 - 4 - 2 - 5 - visualWidth(star)))
+      const bar = progressBar(fam.usedPct, barWidth)
+      const cdText = cd === "" ? "" : (" ".repeat(Math.max(1, gauge() - 4 - visualWidth(star) - 1 - barWidth - 1 - 4 - 1 - visualWidth(cd))) + cd)
       rows.push(
         <text>
-          <span style={{ fg: pal().muted }}>{truncateVisual(w.label, 4)}</span>
+          <span style={{ fg: pal().muted }}>{truncateVisual(fam.label + star, 6)}</span>
           <span style={{ fg: pal().text }}>{" " + bar}</span>
-          <span style={{ fg: quotaColor(w.usedPct, pal()) }}>{" " + pctText}</span>
+          <span style={{ fg: quotaColor(fam.usedPct, pal()) }}>{" " + pctText}</span>
           <Show when={cdText}>
             <span style={{ fg: pal().muted }}>{cdText}</span>
           </Show>
@@ -553,7 +565,7 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
     }
     // 路由 provider 无任何额度窗口：如实一行，不顶替。
     // 两种情况：按量 key（zhipu 根本不在 quotas 条目里）/ 有条目但零窗口（免费号）
-    if (acctRaw !== undefined && wins.length === 0) {
+    if (acctRaw !== undefined && winRows.length === 0) {
       rows.push(<Notice icon=">" text="该账号无额度窗口（按量计费？）" fg={pal().muted} />)
     }
 

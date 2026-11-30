@@ -68,6 +68,8 @@ export type MagpieWindow = {
   usedNum?: number
   /** 绝对总量（网关 limit 字段，如 500 / 2944） */
   limitNum?: number
+  /** Total 窗口标记（Total credits / 总积分 = 基础+赠额合计）。聚合主口径：有 Total 的 provider 只看它 */
+  total?: true
   /** 重置/失效时刻（epoch ms）。resetsAt 优先，缺了用 runsOutAt */
   resetAt?: number
   /**
@@ -106,6 +108,28 @@ export type MagpieAccount = {
   sampledAt?: number
 }
 
+/** 同名窗口族聚合（designer/oracle 定则：多账号 provider 按「池」显示，不按单账号最紧窗口）
+ *  剩余/总量 = Σ(各账号 remaining)/Σ(limit)，只计入同时有 usedNum+limitNum 的账号；% 按 limit 加权 */
+export type MagpieWindowFamily = {
+  /** 原始窗口名（族键，精确匹配不撞名） */
+  name: string
+  /** 短名（≤4 列，与单窗口共用 magpieWindowInfo） */
+  label: string
+  /** 计入 Σ 的账号数（缺 amount/limit 的账号不计入） */
+  counted: number
+  usedNum?: number
+  limitNum?: number
+  remainingNum?: number
+  /** 已用%（按 limit 加权；无绝对量时 = 族内算术平均） */
+  usedPct: number
+  resetAt?: number
+  /** 族内全部计入账号 resetAt 相同才为 true（不同不显示倒计时，不编造单一时刻） */
+  sameReset: boolean
+  resetKind: "window" | "credits-forever" | "unknown"
+  cycle: "short" | "long" | "pool"
+  total?: true
+}
+
 export type MagpieSnapshot = {
   /** 有配额窗口的账号（零窗口条目在 noWindowAccounts，不进列表） */
   accounts: MagpieAccount[]
@@ -113,7 +137,7 @@ export type MagpieSnapshot = {
   noWindowAccounts: string[]
   /** 上面对应的 provider id（供路由 join 判断） */
   noWindowProviders: string[]
-  /** 池健康：usable = total − exhausted（最紧窗口已用≥100% 的账号数） */
+  /** 池健康：usable = total − exhausted（主口径窗口——Total 优先，缺了最紧窗口——已用≥100% 的账号数） */
   pool: { usable: number; total: number; exhausted: number }
   /** 路由观测。provider=undefined 表示还没观测到过；activeNow=本次快照里有在途；group=当前组的网关模型 id */
   route: { provider?: string; group?: string; activeNow: boolean; observedAt: number }

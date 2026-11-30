@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import {
   isQuotaWindow,
+  magpiePrimaryWindow,
+  magpieWindowFamilies,
   parseQuotasHistory,
   magpieProviderShort,
   magpieWindowShort,
@@ -84,7 +86,8 @@ test("映射门：耗尽窗口（remaining 0）保留但 usedPct=100，不进折
   const wb = snap.accounts.filter((a) => a.provider === "workbuddy")
   const exhausted = wb.flatMap((a) => a.windows).filter((w) => w.usedPct >= 100)
   assert.ok(exhausted.length >= 3, `workbuddy 至少 3 个耗尽 Credits，实际 ${exhausted.length}`)
-  assert.equal(snap.pool.exhausted, wb.length, "3 个 workbuddy 全部耗尽")
+  // oracle 聚合评审（红→绿反转）：主口径 = Total 合计窗（合计 39%/10%/38%），不按基础积分判耗尽
+  assert.equal(snap.pool.exhausted, 0, "有 Total 的账号不按基础积分 100% 判耗尽")
   // headline 不取耗尽窗口：路由未知时取全局最紧活窗口
   const noRoute = parseMagpieSnapshot({ quotas: FIX("quotas"), modelID: undefined, readAt: READ_AT })
   const all = noRoute.accounts.flatMap((a) => a.windows)
@@ -155,6 +158,59 @@ test("折叠门：parseRoute 对 group 前缀与裸模型键都命中", () => {
 // ---------------------------------------------------------------------------
 // history 合成门（Q1：zhipu coding plan key 不在 /quotas 列表）
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// 族聚合门（oracle 聚合定则 2026-11-30）
+// ---------------------------------------------------------------------------
+
+test("族门：Total 族跨账号 Σ，% 按 limit 加权", () => {
+  const snap = buildSnapshot()
+  const wb = snap.accounts.filter((a) => a.provider === "workbuddy")
+  const fams = magpieWindowFamilies(wb)
+  const total = fams.find((f) => f.total === true)!
+  // fixture: 500/500 + 1334.54/3444 ×3 账号 → Σ remaining / Σ limit
+  assert.equal(total.counted, 3)
+  assert.ok(total.remainingNum! > 30000, `Σ 剩余 ${total.remainingNum}`)
+  assert.ok(total.usedPct > 10 && total.usedPct < 25, `加权已用% ${total.usedPct}`)
+  assert.equal(total.label, "合计")
+})
+
+test("族门：日池/积分族独立 Σ；缺绝对量的族退化均值", () => {
+  const snap = buildSnapshot()
+  const rac = snap.accounts.filter((a) => a.provider === "raccoon")
+  const fams = magpieWindowFamilies(rac)
+  const daily = fams.find((f) => f.label === "日池")!
+  assert.equal(daily.counted, 3)
+  // 98.05 + 85.43 + 85.24 ≈ Σ used / Σ limit
+  assert.ok(daily.usedPct > 85 && daily.usedPct < 92, `日池加权已用 ${daily.usedPct}`)
+  // 订阅窗无绝对量：计入 0 → 均值形态（fixture zcode 5h/Weekly 无 amount/limit）
+  const zc = magpieWindowFamilies(snap.accounts.filter((a) => a.provider === "zcode"))
+  const five = zc.find((f) => f.label === "5h")!
+  assert.equal(five.counted, 0, "订阅窗无绝对量不计入 Σ")
+  assert.ok(five.usedPct > 0, "均值形态仍有已用%")
+  const trial = zc.find((f) => f.label === "试用")!
+  assert.equal(trial.counted, 1, "Trial 有绝对量计入 1")
+})
+
+test("族门：Total 窗口标记与主口径", () => {
+  const snap = buildSnapshot()
+  for (const a of snap.accounts.filter((x) => x.provider === "workbuddy")) {
+    const t = a.windows.find((w) => w.total === true)
+    assert.ok(t, `${a.label} 应有 Total 窗口`)
+    assert.equal(magpiePrimaryWindow(a)?.total, true, "主口径取 Total")
+  }
+  // zcode 无 Total → 主口径 = 最紧窗口
+  const zcode = snap.accounts.find((a) => a.provider === "zcode")!
+  assert.equal(magpiePrimaryWindow(zcode)?.total, undefined)
+})
+
+test("映射门：Total credits / 总积分 → 合计 + total 标记", () => {
+  assert.equal(magpieWindowShort("Total credits"), "合计")
+  assert.equal(magpieWindowShort("总积分"), "合计")
+  const t = parseMagpieWindow({ name: "Total credits", remaining: 40, resetsAt: "2026-12-03T05:07:20Z" })
+  assert.equal(t?.total, true)
+  assert.equal(t?.label, "合计")
+})
 
 test("history 门：left → 已用% 换算，窗口短名走 magpieWindowInfo", () => {
   const h = parseQuotasHistory(FIX("history-zhipu"), "zhipu")

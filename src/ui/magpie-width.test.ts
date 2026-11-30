@@ -65,6 +65,36 @@ test("列宽门：安全字符集 1 列、高风险字符 2 列（charColumns �
   assert.equal(charColumns("▏"), 1, "▏(U+258F) 安全")
 })
 
+test("列宽门：聚合行（oracle 定则）在四档宽下不超宽", () => {
+  // amount 形态：合计*3 剩33.6K/40.0K 16%（gauge 24 正好 24 列；窄档阶梯丢倒计时/*N/分母）
+  const forms: Array<(g: number) => string> = [
+    (g) => {
+      const base = `合计*3 剩33.6K/40.0K ${Math.round(16)}%`
+      const cd = "7h59m"
+      const full = `${base} ${cd}`
+      if (visualWidth(full) <= g) return full
+      if (visualWidth(base) + 1 + 4 <= g) return base
+      return `合计 剩33.6K`
+    },
+    (g) => {
+      const base = `日池*3 剩657/6,300 ${Math.round(90)}%`
+      return visualWidth(base) <= g ? base : `日池 剩657/6,300`
+    },
+    (g) => {
+      // pct 形态（订阅窗族）
+      const star = "*2"
+      const barW = Math.max(1, Math.min(8, g - 14 - star.length))
+      return `5h${star} [${"█".repeat(1)}${"░".repeat(barW - 1)}] ${" 6%"}`
+    },
+  ]
+  for (const g of CONTENT_WIDTHS) {
+    for (const f of forms) {
+      const line = f(g)
+      assert.ok(visualWidth(line) <= g, `宽 ${g} 聚合行超宽 (${visualWidth(line)}): "${line}"`)
+    }
+  }
+})
+
 test("窗口短名：永不产生 … 截断（designer §五硬规则）", () => {
   // 已知映射
   assert.equal(magpieWindowShort("5 hours"), "5h")
