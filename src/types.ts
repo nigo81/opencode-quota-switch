@@ -130,5 +130,10 @@ export type ProviderLike = {
   apiKey?: string
 }
 
-/** fetchQuota 的可选上下文。modelID = 宿主当前模型的 modelID；sessionID = 当前会话 id（route?session= 用） */
-export type FetchCtx = { modelID?: string; sessionID?: string }
+/**
+ * fetchQuota 的可选上下文。modelID = 宿主当前模型的 modelID；sessionID = 当前会话 id
+ * （route?session= 用）；hintProvider = 持久化观测里的上次路由 provider（route 端点
+ * 空手而归时，history 合成仍要按它补发——真机 2026-11-30：长 shell 执行期间
+ * route?session= 偶发空，导致窗口行消失 + 误报「按量计费」）
+ */
+export type FetchCtx = { modelID?: string; sessionID?: string; hintProvider?: string }

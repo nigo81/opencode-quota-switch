@@ -99,8 +99,11 @@ async function fetchMagpie(p: ProviderLike, ctx?: FetchCtx): Promise<ProviderQuo
 
   const snap0 = parseMagpieSnapshot({ quotas, concurrency, routePayload, limit, modelID: group, readAt })
   // coding plan key（如 zhipu）不在 /quotas 列表里：对路由命中的缺席 provider 补一次
-  // history 采样（~21KB，成功后合成账号窗口）
-  const effective = snap0.route.provider
+  // history 采样（~21KB，成功后合成账号窗口）。
+  // effective 要把 hintProvider 也算上：长 shell 执行期间 route?session= 偶发空、
+  // concurrency 空闲恒空，此时账号来自持久化 hint——不触发 history 就会窗口行消失
+  // + 误报「按量计费」（真机 2026-11-30 截图）
+  const effective = snap0.route.provider ?? ctx?.hintProvider
   let history: unknown
   if (effective !== undefined && !snap0.accounts.some((a) => a.provider === effective)) {
     try {

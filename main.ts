@@ -338,6 +338,12 @@ const tui: TuiPlugin = async (api, options) => {
    * 路由组配置是稳定的，几小时前的观测依然准确；>7 天的观测视为过期丢弃。
    */
   const magpieGroupSeen = new Map<string, { provider: string; lastSeen: number }>()
+  /** 当前模型的持久化上次路由 provider（routeHint 与 FetchCtx.hintProvider 共用） */
+  function magpieHintProvider(): string | undefined {
+    if (!detectedModelID) return undefined
+    const group = detectedModelID.startsWith("group/") ? detectedModelID : `group/${detectedModelID}`
+    return magpieGroupSeen.get(group)?.provider ?? magpieGroupSeen.get(detectedModelID)?.provider
+  }
   const MAGPIE_SEEN_FILE = path.join(os.homedir(), ".local", "state", "opencode", "quota-switch-magpie.json")
   let magpieSeenDirty = false
   /** 观测落盘（0600，只含 组→厂商名 不含 key；沿用 trace 文件的同款纪律） */
@@ -577,7 +583,7 @@ const tui: TuiPlugin = async (api, options) => {
       lastFetch = now
       const mySeq = ++fetchSeq
       try {
-        const quota = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID, sessionID: currentSessionID })
+        const quota = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID, sessionID: currentSessionID, hintProvider: magpieHintProvider() })
         // 过期响应直接丢：晚到的旧 provider 数据会盖掉新的，用户看到串台。
         // 对调用方来说这算「跑过了」——已经有更新的请求在途，不用补。
         if (mySeq !== fetchSeq) {
@@ -718,7 +724,7 @@ const tui: TuiPlugin = async (api, options) => {
       try {
         const adapter = adapterForProviderId("magpie")
         if (!adapter) return
-        const q = (await fetchQuota(adapter, getProviders(), { modelID: detectedModelID, sessionID: currentSessionID })) as {
+        const q = (await fetchQuota(adapter, getProviders(), { modelID: detectedModelID, sessionID: currentSessionID, hintProvider: magpieHintProvider() })) as {
           magpie?: { route?: { provider?: string; activeNow: boolean }; activeGroups?: Array<{ group: string; provider: string }> }
         }
         const mag = q.magpie

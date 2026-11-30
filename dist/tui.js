@@ -1438,7 +1438,7 @@ async function fetchMagpie(p, ctx) {
   const limit = settled[2].status === "fulfilled" ? settled[2].value : void 0;
   const routePayload = settled[3].status === "fulfilled" ? settled[3].value : void 0;
   const snap0 = parseMagpieSnapshot({ quotas, concurrency, routePayload, limit, modelID: group, readAt });
-  const effective = snap0.route.provider;
+  const effective = snap0.route.provider ?? ctx?.hintProvider;
   let history;
   if (effective !== void 0 && !snap0.accounts.some((a) => a.provider === effective)) {
     try {
@@ -2984,7 +2984,11 @@ function whenRendererReady(api, run) {
 }
 var tui = async (api, options) => {
   try {
-    let persistMagpieSeen2 = function() {
+    let magpieHintProvider2 = function() {
+      if (!detectedModelID) return void 0;
+      const group = detectedModelID.startsWith("group/") ? detectedModelID : `group/${detectedModelID}`;
+      return magpieGroupSeen.get(group)?.provider ?? magpieGroupSeen.get(detectedModelID)?.provider;
+    }, persistMagpieSeen2 = function() {
       magpieSeenDirty = true;
     }, flushMagpieSeen2 = function() {
       if (!magpieSeenDirty) return;
@@ -3036,7 +3040,7 @@ var tui = async (api, options) => {
         void load2(true);
       }, delay);
     };
-    var persistMagpieSeen = persistMagpieSeen2, flushMagpieSeen = flushMagpieSeen2, loadMagpieSeen = loadMagpieSeen2, activeAdapter = activeAdapter2, panelTitle = panelTitle2, scheduleRetry = scheduleRetry2;
+    var magpieHintProvider = magpieHintProvider2, persistMagpieSeen = persistMagpieSeen2, flushMagpieSeen = flushMagpieSeen2, loadMagpieSeen = loadMagpieSeen2, activeAdapter = activeAdapter2, panelTitle = panelTitle2, scheduleRetry = scheduleRetry2;
     trace(`setup \u5F00\u59CB renderer=${String(api.renderer?.isRunning)}`);
     trace(`api \u6210\u5458: ${Object.keys(api).join(",")}`);
     trace(
@@ -3158,7 +3162,7 @@ var tui = async (api, options) => {
         lastFetch = now;
         const mySeq = ++fetchSeq;
         try {
-          const quota = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID, sessionID: currentSessionID });
+          const quota = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID, sessionID: currentSessionID, hintProvider: magpieHintProvider2() });
           if (mySeq !== fetchSeq) {
             trace(`\u4E22\u5F03\u8FC7\u671F\u54CD\u5E94 provider=${adapter.label} seq=${mySeq}/${fetchSeq}`);
             return true;
@@ -3257,7 +3261,7 @@ var tui = async (api, options) => {
         try {
           const adapter = adapterForProviderId("magpie");
           if (!adapter) return;
-          const q = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID, sessionID: currentSessionID });
+          const q = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID, sessionID: currentSessionID, hintProvider: magpieHintProvider2() });
           const mag = q.magpie;
           if (!mag) return;
           for (const g of mag.activeGroups ?? []) {
