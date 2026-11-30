@@ -223,6 +223,8 @@ export type RouteInfo = {
   activeNow: boolean
   /** 本次快照里全部有在途请求的组 → provider（多模型观测） */
   activeGroups: Array<{ group: string; provider: string }>
+  /** 此刻全部在途请求（session 级） */
+  activeSessions: Array<{ session: string; model: string; provider: string }>
   /** 路由到的上游模型名（route?session= 独有，如 zhipu/glm-5.3-flash） */
   servedModel?: string
 }
@@ -240,13 +242,16 @@ export function parseRoute(
   const root = asRecord(concurrencyPayload)
   const active = root && Array.isArray(root["active"]) ? root["active"] : []
   const activeGroups: Array<{ group: string; provider: string }> = []
+  const activeSessions: Array<{ session: string; model: string; provider: string }> = []
   for (const item of active) {
     const rec = asRecord(item)
     if (!rec) continue
     const m = typeof rec["model"] === "string" ? rec["model"] : ""
     const p = typeof rec["provider"] === "string" ? rec["provider"] : undefined
+    const sid = typeof rec["session"] === "string" ? rec["session"] : undefined
     if (m === "" || !p) continue
     if (!activeGroups.some((g) => g.group === m && g.provider === p)) activeGroups.push({ group: m, provider: p })
+    if (sid) activeSessions.push({ session: sid, model: m, provider: p })
   }
   const candidates = modelID ? new Set([`group/${modelID}`, modelID]) : undefined
 
@@ -264,19 +269,21 @@ export function parseRoute(
         group: asked,
         activeNow: !done,
         activeGroups,
+        activeSessions,
         servedModel: model,
       }
     }
   }
 
   // 2) concurrency 组级
-  if (!modelID || !candidates) return { activeNow: false, activeGroups }
+  if (!modelID || !candidates) return { activeNow: false, activeGroups, activeSessions }
   const mine = activeGroups.find((g) => candidates.has(g.group))
   return {
     provider: mine?.provider,
     group: mine?.group ?? [...candidates].find((c) => activeGroups.some((g) => g.group === c)),
     activeNow: mine !== undefined,
     activeGroups,
+    activeSessions,
   }
 }
 
@@ -388,6 +395,7 @@ export function parseMagpieSnapshot(input: {
     pool,
     route: { provider: route.provider, group: route.group, activeNow: route.activeNow, observedAt },
     activeGroups: route.activeGroups,
+    activeSessions: route.activeSessions,
     servedModel: route.servedModel,
     keyLimit,
     readAt: input.readAt,

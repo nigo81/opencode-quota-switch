@@ -76,8 +76,8 @@ export type QuotaPanelProps = {
    * 返回 { provider, lastSeen } = 上次谁服务过这个组；undefined = 从未观测到。
    */
   routeHint?: () => { provider: string; lastSeen: number } | undefined
-  /** subagent 会话在用的模型（去重、剔除主模型），面板显示 +N 与明细行 */
-  subModels?: () => Array<{ agent?: string; model: string }>
+  /** 主会话的 subagent 子会话 id（近 15 分钟，updated 降序）；模型由面板 join activeSessions */
+  subModels?: () => Array<{ id: string; updated: number }>
 }
 
 export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
@@ -488,7 +488,17 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
     const acctLabel = acctRaw ? magpieProviderShort(acctRaw) : undefined
     const served = m.servedModel?.includes("/") ? m.servedModel.slice(m.servedModel.indexOf("/") + 1) : m.servedModel
     const modelLabel = served ?? magpieRouteModelLabel()
-    const subCount = (props.subModels?.() ?? []).length
+    // 在途子会话 join activeSessions：subagent 正在用的模型组（剔除主组），去重
+    const children = props.subModels?.() ?? []
+    const childIds = new Set(children.map((c) => c.id))
+    const mainGroup = m.route.group
+    const subGroups = new Set<string>()
+    for (const a of m.activeSessions ?? []) {
+      if (!childIds.has(a.session)) continue
+      if (a.model === mainGroup) continue
+      subGroups.add(a.model)
+    }
+    const subCount = subGroups.size
     const subSuffix = subCount > 0 ? ` +${subCount}` : ""
     const routeBase = acctLabel ? `${acctLabel} · ${modelLabel}` : modelLabel
     rows.push(
@@ -573,21 +583,19 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
           </text>,
         )
       }
-      // subagent 模型明细（designer 定稿外的用户需求）：`  oracle → tier-max`
-      const subs = props.subModels?.() ?? []
-      for (const sm of subs.slice(0, 2)) {
-        const shortModel = sm.model.includes("/") ? sm.model.slice(sm.model.indexOf("/") + 1) : sm.model
-        const who = sm.agent ?? "子代理"
+      // subagent 模型明细：在途子会话 join activeSessions → 模型组短名
+      for (const g of [...subGroups].slice(0, 2)) {
+        const shortModel = g.startsWith("group/") ? g.slice(6) : g
         rows.push(
           <text>
-            <span style={{ fg: pal().muted }}>{truncateVisual(` ${who} → ${shortModel}`, gauge())}</span>
+            <span style={{ fg: pal().muted }}>{truncateVisual(` 子代理 → ${shortModel}`, gauge())}</span>
           </text>,
         )
       }
-      if (subs.length > 2) {
+      if (subGroups.size > 2) {
         rows.push(
           <text>
-            <span style={{ fg: pal().muted }}>{` 另 ${subs.length - 2} 个子模型`}</span>
+            <span style={{ fg: pal().muted }}>{` 另 ${subGroups.size - 2} 个子模型`}</span>
           </text>,
         )
       }

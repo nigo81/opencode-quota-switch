@@ -119,6 +119,8 @@ export type MagpieSnapshot = {
   route: { provider?: string; group?: string; activeNow: boolean; observedAt: number }
   /** 路由命中的上游模型名（route?session= 独有，如 zhipu/glm-5.3-flash） */
   servedModel?: string
+  /** 此刻全部在途请求（session 级）：subagent 模型显示的权威数据源（SDK Session 类型无 model 字段，session.list 不可靠） */
+  activeSessions: Array<{ session: string; model: string; provider: string }>
   /** 本次快照里全部有在途请求的组（多模型观测，活跃组行用） */
   activeGroups: Array<{ group: string; provider: string }>
   /** 网关密钥限额（limit 端点；失败为 undefined） */

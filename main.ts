@@ -329,8 +329,8 @@ const tui: TuiPlugin = async (api, options) => {
    * 只有 ui.model 层可靠，其余层不写这个字段。
    */
   let detectedModelID: string | undefined
-  /** subagent 会话在用的模型（近 15 分钟、parent=主会话、去重、剔除主模型） */
-  let detectedSubModels: Array<{ agent?: string; model: string }> = []
+  /** 主会话的 subagent 子会话 id（近 15 分钟、updated 降序）；模型由面板 join activeSessions */
+  let detectedSubModels: Array<{ id: string; updated: number }> = []
   /**
    * magpie 路由观测（kv 持久化，跨重启）：模型组 → { provider, lastSeen }。
    * concurrency.active[] 只在请求在途的几秒里有数据——重启后内存观测清空，

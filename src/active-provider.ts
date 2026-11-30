@@ -106,18 +106,18 @@ function rankSessions(list: unknown[]): { s: Rec; t: number; by: string; tier: T
  */
 
 /**
- * subagent 模型收集（oracle 调查 2026-11-30）：session.list 已含子会话（parentID=父 id，
- * model={id, providerID}，agent="oracle"|"fixer"…）。取主会话的、近 15 分钟内更新的子会话，
- * 按 providerID/modelID 去重，剔除与主模型相同的项。
+ * subagent 子会话收集（oracle 调查 2026-11-30 + 真机验证）：SDK Session 类型只保证
+ * id/parentID/time——**没有 model/agent 字段**（v2.4.3 实测 list 条目读不到 model，
+ * 全部被跳过导致 +N 消失）。所以这里只收集「主会话的、近 15 分钟内有更新的子会话 id」，
+ * 它们正在用的模型由 concurrency.activeSessions join 提供（面板侧）。
  */
-function collectSubModels(
+function collectChildSessions(
   arr: Rec[],
   mainID: string,
   nowMs: number,
-  mainModelKey?: string,
-): Array<{ agent?: string; model: string }> {
+): Array<{ id: string; updated: number }> {
   const cutoff = nowMs - 15 * 60_000
-  const out = new Map<string, { agent?: string; model: string }>()
+  const out = new Map<string, number>()
   for (const s of arr) {
     if (!isSubSession(s)) continue
     const parent =
@@ -125,17 +125,11 @@ function collectSubModels(
     if (parent !== mainID) continue
     const score = sessionTimeScore(s)
     if (score && score.t < cutoff) continue
-    const m = rec(s["model"])
-    const pid = typeof m?.["providerID"] === "string" ? (m["providerID"] as string) : undefined
-    const mid = typeof m?.["id"] === "string" ? (m["id"] as string) : undefined
-    if (!pid || !mid) continue
-    const key = `${pid}/${mid}`
-    if (mainModelKey !== undefined && (key === mainModelKey || mid === mainModelKey)) continue
-    if (!out.has(key)) {
-      out.set(key, { agent: typeof s.agent === "string" ? s.agent : undefined, model: key })
-    }
+    const id = typeof s.id === "string" ? s.id : undefined
+    if (!id) continue
+    out.set(id, score?.t ?? 0)
   }
-  return [...out.values()]
+  return [...out.entries()].map(([id, updated]) => ({ id, updated })).sort((a, b) => b.updated - a.updated)
 }
 
 function pickMostViewedSession(list: unknown[]): { session: Rec; id?: string; rankBy: string } | undefined {
@@ -248,10 +242,11 @@ export type ProbeResult = {
   /** 主会话 id（收集 subModels 时确定；供调用方做父子关联） */
   mainSessionID?: string
   /**
-   * subagent 会话在用的模型（近 15 分钟内更新、parent=主会话，按 模型 去重）。
-   * 与主模型相同的已剔除。layer 1 命中时仅 magpie provider 才补查会话列表（控制成本）。
+   * 主会话的 subagent 子会话 id（近 15 分钟内有更新，按 updated 降序）。
+   * 它们正在用的模型由面板 join 快照的 activeSessions 提供（session.list 无 model 字段）。
+   * layer 1 命中时仅 magpie provider 才补查会话列表（控制探测成本）。
    */
-  subModels?: Array<{ agent?: string; model: string }>
+  subModels?: Array<{ id: string; updated: number }>
   /** 每层探测的结论，写进 trace 便于排障 */
   notes: string[]
 }
@@ -267,13 +262,6 @@ export type ProbeOptions = {
   known?: readonly string[]
 }
 
-/** 从会话条目取主模型对比键（modelID 优先，缺了拼 providerID/id） */
-function pickModelKey(s: Rec | undefined): string | undefined {
-  if (!s) return undefined
-  const m = rec(s["model"])
-  const mid = typeof m?.["id"] === "string" ? (m["id"] as string) : undefined
-  return mid
-}
 
 /** 异常取第一行消息（trace 里不铺栈） */
 function errText(e: unknown): string {
@@ -448,13 +436,13 @@ export async function detectActiveProvider(
       // 方法形态带括号、值形态不带：两代宿主都出现过，排障时能一眼看出走的哪条
       notes.push(isFn ? `api.ui.model.${key}() → ${id}` : `api.ui.model.${key} → ${id}`)
       // magpie：补查会话列表收集 subagent 模型（其它 provider 不做——控制探测成本）
-      let subModels: Array<{ agent?: string; model: string }> | undefined
+      let subModels: Array<{ id: string; updated: number }> | undefined
       if (id === "magpie") {
         try {
           const arr = await fetchSessionList()
           if (arr) {
             const mainID = wantID !== "" ? wantID : undefined
-            if (mainID) subModels = collectSubModels(arr as Rec[], mainID, Date.now(), mid)
+            if (mainID) subModels = collectChildSessions(arr as Rec[], mainID, Date.now())
           }
         } catch {
           /* 收集失败不影响主路径 */
@@ -503,9 +491,7 @@ export async function detectActiveProvider(
           // 命中即返回：省一次往返，也避免后面的层给出不同答案
           notes.push(`client.session.list() 精确匹配 session=…${wantID.slice(-6)} → ${id}`)
           const subs =
-            id === "magpie" && arr
-              ? collectSubModels(arr as Rec[], wantID, Date.now(), pickModelKey(hit))
-              : undefined
+            id === "magpie" && arr ? collectChildSessions(arr as Rec[], wantID, Date.now()) : undefined
           return subs !== undefined
             ? { providerID: id, mainSessionID: wantID, subModels: subs, notes }
             : { providerID: id, notes }
@@ -537,9 +523,7 @@ export async function detectActiveProvider(
       )
       const mainID = typeof best?.id === "string" ? best.id : undefined
       const subs =
-        id === "magpie" && arr && mainID
-          ? collectSubModels(arr as Rec[], mainID, Date.now(), pickModelKey(best?.session))
-          : undefined
+        id === "magpie" && arr && mainID ? collectChildSessions(arr as Rec[], mainID, Date.now()) : undefined
       return subs !== undefined
         ? { providerID: id, mainSessionID: mainID, subModels: subs, notes }
         : { providerID: id, notes }
