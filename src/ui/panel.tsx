@@ -71,6 +71,11 @@ export type QuotaPanelProps = {
   version?: string
   /** 宿主探测到的当前 modelID（如 tier-fast），路由行标签用；未探测到为 undefined */
   routeModelID?: () => string | undefined
+  /**
+   * 当前模型组的上次路由观测（main.ts 从持久化观测查，含跨重启恢复的历史）。
+   * 返回 { provider, lastSeen } = 上次谁服务过这个组；undefined = 从未观测到。
+   */
+  routeHint?: () => { provider: string; lastSeen: number } | undefined
 }
 
 export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
@@ -380,10 +385,11 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
    * 默认视图窗口选择（designer §三）：当前账号周期 ≤7d 的窗口按周期升序取前 2；
    * 升级保护：长周期窗口已用 ≥90% 且距重置 >3 天时提升进默认视图。
    */
-  const magpieDefaultWindows = (m: MagpieSnapshot): MagpieWindowLike[] => {
-    // designer 定稿 §三：路由 provider 最宽裕账号的 cycle="short" 窗口，按 resetAt 升序取 2；
-    // 升级保护：cycle="long" 且已用 ≥90% 且距重置 >3d 才进默认视图
-    const routed = m.accounts.filter((a) => a.provider === m.route.provider)
+  const magpieDefaultWindows = (m: MagpieSnapshot, providerOverride?: string): MagpieWindowLike[] => {
+    // designer 定稿 §三：路由 provider（含持久化的上次观测兜底）最宽裕账号的
+    // cycle="short" 窗口，按 resetAt 升序取 2；升级保护：long 且 ≥90% 且 >3d 才升级
+    const effective = m.route.provider ?? providerOverride
+    const routed = m.accounts.filter((a) => a.provider === effective)
     const tightestOf = (a: MagpieAccountLike): number =>
       a.windows.reduce((worst, w) => (w.usedPct > worst ? w.usedPct : worst), 0)
     const roomiest = [...routed].sort((a, b) => tightestOf(a) - tightestOf(b))[0]
@@ -471,25 +477,28 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
       rows.push(<Notice icon="!" text={`密钥 ${m.keyLimit.key} 受限`} fg={pal().error} />)
     }
 
-    // ② 路由行：账号在前（先答「用的哪个号」），tier 次要；● = 有在途请求（designer 定稿保留）
-    // 未观测到路由 → 只显示 tier，不编造
-    const acctLabel = m.route.provider
-      ? magpieProviderShort(m.route.provider)
-      : m.accounts.find((a) => a.active)?.label
-    const routeLine = acctLabel
-      ? `${acctLabel} · ${magpieRouteModelLabel()}`
-      : magpieRouteModelLabel()
+    // ② 路由行：账号在前（先答「用的哪个号」），tier 次要；● = 此刻有在途请求。
+    // 本次快照没观测到 → 用持久化的上次观测（路由组配置稳定，历史依然准确）；
+    // 从未观测过 → 模型名 + 灰字「路由待观测」，发第一条消息后几秒内自动补上
+    const hint = props.routeHint?.()
+    const acctRaw = m.route.provider ?? hint?.provider
+    const acctLabel = acctRaw ? magpieProviderShort(acctRaw) : undefined
     rows.push(
       <text>
-        <span style={{ fg: pal().info }}>{truncateVisual(routeLine, gauge() - 2)}</span>
+        <span style={{ fg: pal().info }}>
+          {truncateVisual(acctLabel ? `${acctLabel} · ${magpieRouteModelLabel()}` : magpieRouteModelLabel(), gauge() - 10)}
+        </span>
         <Show when={m.route.activeNow}>
           <span style={{ fg: pal().accent }}>{" ●"}</span>
+        </Show>
+        <Show when={!acctLabel}>
+          <span style={{ fg: pal().muted }}>{" · 路由待观测"}</span>
         </Show>
       </text>,
     )
 
     // ③④ 默认窗口行：`5h  ▓░░░░░░░  7%  4h12m` 一行一窗口（周期 ≤7d，按周期升序）
-    const wins = magpieDefaultWindows(m)
+    const wins = magpieDefaultWindows(m, acctRaw)
     for (const w of wins) {
       const pctText = `${Math.round(w.usedPct)}%`.padStart(4)
       const barWidth = Math.max(1, Math.min(8, gauge() - 4 - 2 - 4 - 2 - 5))
@@ -507,8 +516,9 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
         </text>,
       )
     }
-    // 路由 provider 无任何窗口（按量 key）：如实一行，不顶替
-    if (m.route.provider !== undefined && wins.length === 0 && m.noWindowProviders.includes(m.route.provider)) {
+    // 路由 provider 无任何额度窗口：如实一行，不顶替。
+    // 两种情况：按量 key（zhipu 根本不在 quotas 条目里）/ 有条目但零窗口（免费号）
+    if (acctRaw !== undefined && wins.length === 0) {
       rows.push(<Notice icon=">" text="该账号无额度窗口（按量计费？）" fg={pal().muted} />)
     }
 

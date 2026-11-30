@@ -330,11 +330,53 @@ const tui: TuiPlugin = async (api, options) => {
    */
   let detectedModelID: string | undefined
   /**
-   * magpie 活跃组观测（会话内）：模型组 → { provider, lastSeen }。
-   * 每次 magpie 快照成功后从 activeGroups 全量记录；面板读快照的 activeGroups 画行，
-   * 这个 Map 保留 lastSeen 语义供后续「2h 内有记录才显示」的过滤（design D12）。不持久化。
+   * magpie 路由观测（kv 持久化，跨重启）：模型组 → { provider, lastSeen }。
+   * concurrency.active[] 只在请求在途的几秒里有数据——重启后内存观测清空，
+   * 空闲时面板就只剩「tier-fast」孤行（真机截图 2026-11-30 的教训）。
+   * 路由组配置是稳定的，几小时前的观测依然准确；>7 天的观测视为过期丢弃。
    */
   const magpieGroupSeen = new Map<string, { provider: string; lastSeen: number }>()
+  const MAGPIE_SEEN_FILE = path.join(os.homedir(), ".local", "state", "opencode", "quota-switch-magpie.json")
+  let magpieSeenDirty = false
+  /** 观测落盘（0600，只含 组→厂商名 不含 key；沿用 trace 文件的同款纪律） */
+  function persistMagpieSeen(): void {
+    magpieSeenDirty = true
+  }
+  function flushMagpieSeen(): void {
+    if (!magpieSeenDirty) return
+    try {
+      fs.mkdirSync(path.dirname(MAGPIE_SEEN_FILE), { recursive: true })
+      try {
+        fs.chmodSync(MAGPIE_SEEN_FILE, 0o600)
+      } catch {
+        /* 首次创建时下面 open 用 0600 */
+      }
+      const obj: Record<string, { provider: string; lastSeen: number }> = {}
+      for (const [group, v] of magpieGroupSeen) obj[group] = v
+      const tmp = `${MAGPIE_SEEN_FILE}.tmp`
+      fs.writeFileSync(tmp, JSON.stringify(obj), { mode: 0o600 })
+      fs.renameSync(tmp, MAGPIE_SEEN_FILE)
+      magpieSeenDirty = false
+    } catch {
+      /* 写失败不影响功能：下次更新再试 */
+    }
+  }
+  function loadMagpieSeen(): void {
+    try {
+      if (!fs.existsSync(MAGPIE_SEEN_FILE)) return
+      const raw = JSON.parse(fs.readFileSync(MAGPIE_SEEN_FILE, "utf8")) as Record<string, { provider: string; lastSeen: number }>
+      const cutoff = Date.now() - 7 * 86_400_000
+      for (const [group, v] of Object.entries(raw ?? {})) {
+        if (v && typeof v.provider === "string" && typeof v.lastSeen === "number" && v.lastSeen > cutoff) {
+          magpieGroupSeen.set(group, v)
+        }
+      }
+      trace(`magpie 路由观测(文件恢复): ${[...magpieGroupSeen.keys()].join(",") || "(无)"}`)
+    } catch {
+      /* 坏文件当没有 */
+    }
+  }
+  loadMagpieSeen()
   /**
    * 探测到了、但本插件不支持的 providerID（如 Claude 的 anthropic）。
    * 与 detectedProviderID 是两回事：detected 是「上次探到的、支持的那个」，
@@ -547,6 +589,7 @@ const tui: TuiPlugin = async (api, options) => {
         const mag = (quota as { magpie?: MagpieSnapshot }).magpie
         if (mag) {
           for (const g of mag.activeGroups) magpieGroupSeen.set(g.group, { provider: g.provider, lastSeen: Date.now() })
+          persistMagpieSeen()
         }
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
@@ -619,6 +662,12 @@ const tui: TuiPlugin = async (api, options) => {
         theme: api.theme,
         kv,
         routeModelID: () => detectedModelID,
+        routeHint: () => {
+          if (!detectedModelID) return undefined
+          const group = detectedModelID.startsWith("group/") ? detectedModelID : `group/${detectedModelID}`
+          const hit = magpieGroupSeen.get(group) ?? magpieGroupSeen.get(detectedModelID)
+          return hit ? { provider: hit.provider, lastSeen: hit.lastSeen } : undefined
+        },
       })
     } catch (err) {
       trace(`render #${renderCount} THREW: ${err instanceof Error ? err.stack ?? err.message : String(err)}`)
@@ -673,6 +722,7 @@ const tui: TuiPlugin = async (api, options) => {
         // 只更新路由/活跃组观测，额度窗口仍走 60s 主轮询（kept=1 缓存账本）
         for (const g of mag.activeGroups ?? []) {
           magpieGroupSeen.set(g.group, { provider: g.provider, lastSeen: Date.now() })
+          persistMagpieSeen()
         }
         const cur = snapshot()
         const quota = cur?.quota as { magpie?: NonNullable<unknown> } | undefined
@@ -710,6 +760,7 @@ const tui: TuiPlugin = async (api, options) => {
   // 探到的结果直接透传给 load：否则 load 内部又会 refreshActiveProvider() 一遍，
   // 切 provider 那一瞬间 session.list() 白打两次。
   const watchTimer = setInterval(() => {
+    flushMagpieSeen()
     void (async () => {
       if (stopped) return
       const before = detectedProviderID

@@ -2158,8 +2158,9 @@ function QuotaPanel(props) {
     if (a.windows.length === 0) return void 0;
     return a.windows.reduce((worst, w) => w.usedPct > worst.usedPct ? w : worst, a.windows[0]);
   };
-  const magpieDefaultWindows = (m) => {
-    const routed = m.accounts.filter((a) => a.provider === m.route.provider);
+  const magpieDefaultWindows = (m, providerOverride) => {
+    const effective = m.route.provider ?? providerOverride;
+    const routed = m.accounts.filter((a) => a.provider === effective);
     const tightestOf = (a) => a.windows.reduce((worst, w) => w.usedPct > worst ? w.usedPct : worst, 0);
     const roomiest = [...routed].sort((a, b) => tightestOf(a) - tightestOf(b))[0];
     const all = (roomiest?.windows ?? []).filter((w) => w.cycle !== "pool");
@@ -2252,12 +2253,13 @@ function QuotaPanel(props) {
         }
       }));
     }
-    const acctLabel = m.route.provider ? magpieProviderShort(m.route.provider) : m.accounts.find((a) => a.active)?.label;
-    const routeLine = acctLabel ? `${acctLabel} \xB7 ${magpieRouteModelLabel()}` : magpieRouteModelLabel();
+    const hint = props.routeHint?.();
+    const acctRaw = m.route.provider ?? hint?.provider;
+    const acctLabel = acctRaw ? magpieProviderShort(acctRaw) : void 0;
     rows.push((() => {
       var _el$22 = _$createElement("text"), _el$23 = _$createElement("span");
       _$insertNode(_el$22, _el$23);
-      _$insert(_el$23, () => truncateVisual(routeLine, gauge() - 2));
+      _$insert(_el$23, () => truncateVisual(acctLabel ? `${acctLabel} \xB7 ${magpieRouteModelLabel()}` : magpieRouteModelLabel(), gauge() - 10));
       _$insert(_el$22, _$createComponent(Show, {
         get when() {
           return m.route.activeNow;
@@ -2271,12 +2273,23 @@ function QuotaPanel(props) {
           return _el$24;
         }
       }), null);
+      _$insert(_el$22, _$createComponent(Show, {
+        when: !acctLabel,
+        get children() {
+          var _el$26 = _$createElement("span");
+          _$insertNode(_el$26, _$createTextNode(` \xB7 \u8DEF\u7531\u5F85\u89C2\u6D4B`));
+          _$effect((_$p) => _$setProp(_el$26, "style", {
+            fg: pal().muted
+          }, _$p));
+          return _el$26;
+        }
+      }), null);
       _$effect((_$p) => _$setProp(_el$23, "style", {
         fg: pal().info
       }, _$p));
       return _el$22;
     })());
-    const wins = magpieDefaultWindows(m);
+    const wins = magpieDefaultWindows(m, acctRaw);
     for (const w of wins) {
       const pctText = `${Math.round(w.usedPct)}%`.padStart(4);
       const barWidth = Math.max(1, Math.min(8, gauge() - 4 - 2 - 4 - 2 - 5));
@@ -2284,22 +2297,22 @@ function QuotaPanel(props) {
       const cd = shortCountdown(w);
       const cdText = cd === "" ? "" : " ".repeat(Math.max(1, gauge() - 4 - 1 - barWidth - 1 - 4 - 1 - visualWidth(cd))) + cd;
       rows.push((() => {
-        var _el$26 = _$createElement("text"), _el$27 = _$createElement("span"), _el$28 = _$createElement("span"), _el$29 = _$createElement("span");
-        _$insertNode(_el$26, _el$27);
-        _$insertNode(_el$26, _el$28);
-        _$insertNode(_el$26, _el$29);
-        _$insert(_el$27, () => truncateVisual(w.label, 4));
-        _$insert(_el$28, " " + bar);
-        _$insert(_el$29, " " + pctText);
-        _$insert(_el$26, _$createComponent(Show, {
+        var _el$28 = _$createElement("text"), _el$29 = _$createElement("span"), _el$30 = _$createElement("span"), _el$31 = _$createElement("span");
+        _$insertNode(_el$28, _el$29);
+        _$insertNode(_el$28, _el$30);
+        _$insertNode(_el$28, _el$31);
+        _$insert(_el$29, () => truncateVisual(w.label, 4));
+        _$insert(_el$30, " " + bar);
+        _$insert(_el$31, " " + pctText);
+        _$insert(_el$28, _$createComponent(Show, {
           when: cdText,
           get children() {
-            var _el$30 = _$createElement("span");
-            _$insert(_el$30, cdText);
-            _$effect((_$p) => _$setProp(_el$30, "style", {
+            var _el$32 = _$createElement("span");
+            _$insert(_el$32, cdText);
+            _$effect((_$p) => _$setProp(_el$32, "style", {
               fg: pal().muted
             }, _$p));
-            return _el$30;
+            return _el$32;
           }
         }), null);
         _$effect((_p$) => {
@@ -2310,19 +2323,19 @@ function QuotaPanel(props) {
           }, _v$7 = {
             fg: quotaColor(w.usedPct, pal())
           };
-          _v$5 !== _p$.e && (_p$.e = _$setProp(_el$27, "style", _v$5, _p$.e));
-          _v$6 !== _p$.t && (_p$.t = _$setProp(_el$28, "style", _v$6, _p$.t));
-          _v$7 !== _p$.a && (_p$.a = _$setProp(_el$29, "style", _v$7, _p$.a));
+          _v$5 !== _p$.e && (_p$.e = _$setProp(_el$29, "style", _v$5, _p$.e));
+          _v$6 !== _p$.t && (_p$.t = _$setProp(_el$30, "style", _v$6, _p$.t));
+          _v$7 !== _p$.a && (_p$.a = _$setProp(_el$31, "style", _v$7, _p$.a));
           return _p$;
         }, {
           e: void 0,
           t: void 0,
           a: void 0
         });
-        return _el$26;
+        return _el$28;
       })());
     }
-    if (m.route.provider !== void 0 && wins.length === 0 && m.noWindowProviders.includes(m.route.provider)) {
+    if (acctRaw !== void 0 && wins.length === 0) {
       rows.push(_$createComponent(Notice, {
         icon: ">",
         text: "\u8BE5\u8D26\u53F7\u65E0\u989D\u5EA6\u7A97\u53E3\uFF08\u6309\u91CF\u8BA1\u8D39\uFF1F\uFF09",
@@ -2333,26 +2346,26 @@ function QuotaPanel(props) {
     }
     const poolLine = `\u8D26\u53F7\u6C60 ${m.pool.usable}/${m.pool.total} \u53EF\u7528`;
     rows.push((() => {
-      var _el$31 = _$createElement("text"), _el$32 = _$createElement("span"), _el$33 = _$createElement("span");
-      _$insertNode(_el$31, _el$32);
-      _$insertNode(_el$31, _el$33);
-      _$setProp(_el$31, "onMouseUp", toggleL3);
-      _$insert(_el$32, () => l3Open() ? FOLD_SUB_OPEN : FOLD_SUB_SHUT);
-      _$insert(_el$33, () => truncateVisual(poolLine, gauge() - 2));
+      var _el$33 = _$createElement("text"), _el$34 = _$createElement("span"), _el$35 = _$createElement("span");
+      _$insertNode(_el$33, _el$34);
+      _$insertNode(_el$33, _el$35);
+      _$setProp(_el$33, "onMouseUp", toggleL3);
+      _$insert(_el$34, () => l3Open() ? FOLD_SUB_OPEN : FOLD_SUB_SHUT);
+      _$insert(_el$35, () => truncateVisual(poolLine, gauge() - 2));
       _$effect((_p$) => {
         var _v$8 = {
           fg: pal().muted
         }, _v$9 = {
           fg: m.pool.usable < m.pool.total ? pal().warning : pal().success
         };
-        _v$8 !== _p$.e && (_p$.e = _$setProp(_el$32, "style", _v$8, _p$.e));
-        _v$9 !== _p$.t && (_p$.t = _$setProp(_el$33, "style", _v$9, _p$.t));
+        _v$8 !== _p$.e && (_p$.e = _$setProp(_el$34, "style", _v$8, _p$.e));
+        _v$9 !== _p$.t && (_p$.t = _$setProp(_el$35, "style", _v$9, _p$.t));
         return _p$;
       }, {
         e: void 0,
         t: void 0
       });
-      return _el$31;
+      return _el$33;
     })());
     if (l3Open()) {
       const l3rows = magpieL3Rows(m);
@@ -2360,24 +2373,24 @@ function QuotaPanel(props) {
       const shown = l3rows.slice(0, MAX);
       for (const r of shown) {
         rows.push((() => {
-          var _el$34 = _$createElement("text"), _el$35 = _$createElement("span");
-          _$insertNode(_el$34, _el$35);
-          _$insert(_el$35, () => truncateVisual(r.text, gauge()));
-          _$effect((_$p) => _$setProp(_el$35, "style", {
+          var _el$36 = _$createElement("text"), _el$37 = _$createElement("span");
+          _$insertNode(_el$36, _el$37);
+          _$insert(_el$37, () => truncateVisual(r.text, gauge()));
+          _$effect((_$p) => _$setProp(_el$37, "style", {
             fg: r.muted ? pal().muted : r.routed ? pal().accent : pal().info
           }, _$p));
-          return _el$34;
+          return _el$36;
         })());
       }
       for (const f of magpieL3Footers(m, shown.length)) {
         rows.push((() => {
-          var _el$36 = _$createElement("text"), _el$37 = _$createElement("span");
-          _$insertNode(_el$36, _el$37);
-          _$insert(_el$37, () => truncateVisual(f, gauge()));
-          _$effect((_$p) => _$setProp(_el$37, "style", {
+          var _el$38 = _$createElement("text"), _el$39 = _$createElement("span");
+          _$insertNode(_el$38, _el$39);
+          _$insert(_el$39, () => truncateVisual(f, gauge()));
+          _$effect((_$p) => _$setProp(_el$39, "style", {
             fg: pal().muted
           }, _$p));
-          return _el$36;
+          return _el$38;
         })());
       }
     }
@@ -2482,11 +2495,11 @@ function QuotaPanel(props) {
     return rows;
   };
   return (() => {
-    var _el$38 = _$createElement("box"), _el$39 = _$createElement("text"), _el$40 = _$createElement("span"), _el$41 = _$createElement("span");
-    _$insertNode(_el$38, _el$39);
+    var _el$40 = _$createElement("box"), _el$41 = _$createElement("text"), _el$42 = _$createElement("span"), _el$43 = _$createElement("span");
+    _$insertNode(_el$40, _el$41);
     var _ref$ = boxEl;
-    typeof _ref$ === "function" ? _$use(_ref$, _el$38) : boxEl = _el$38;
-    _$spread(_el$38, _$mergeProps(borderProps, {
+    typeof _ref$ === "function" ? _$use(_ref$, _el$40) : boxEl = _el$40;
+    _$spread(_el$40, _$mergeProps(borderProps, {
       "paddingTop": 0,
       "paddingBottom": 0,
       get paddingLeft() {
@@ -2499,60 +2512,60 @@ function QuotaPanel(props) {
       "gap": 0,
       "onSizeChange": measure
     }), true);
-    _$insertNode(_el$39, _el$40);
-    _$insertNode(_el$39, _el$41);
-    _$setProp(_el$39, "onMouseUp", toggle);
-    _$insert(_el$40, () => open() ? FOLD_OPEN : FOLD_SHUT);
-    _$insert(_el$41, headTitle);
-    _$insert(_el$39, _$createComponent(Show, {
+    _$insertNode(_el$41, _el$42);
+    _$insertNode(_el$41, _el$43);
+    _$setProp(_el$41, "onMouseUp", toggle);
+    _$insert(_el$42, () => open() ? FOLD_OPEN : FOLD_SHUT);
+    _$insert(_el$43, headTitle);
+    _$insert(_el$41, _$createComponent(Show, {
       get when() {
         return headMeta();
       },
       get children() {
-        var _el$42 = _$createElement("span");
-        _$insert(_el$42, headMeta);
-        _$effect((_$p) => _$setProp(_el$42, "style", {
-          fg: dimColor(pal().muted, 0.6)
-        }, _$p));
-        return _el$42;
-      }
-    }), null);
-    _$insert(_el$39, _$createComponent(Show, {
-      get when() {
-        return _$memo(() => !!(open() && headClock()))() && headPad();
-      },
-      get children() {
-        var _el$43 = _$createElement("span");
-        _$insert(_el$43, () => headPad() + headClock());
-        _$effect((_$p) => _$setProp(_el$43, "style", {
-          fg: snap()?.stale === true ? pal().warning : dimColor(pal().muted, 0.7)
-        }, _$p));
-        return _el$43;
-      }
-    }), null);
-    _$insert(_el$39, _$createComponent(Show, {
-      get when() {
-        return _$memo(() => !!(!open() && foldedPct()))() && foldedPad();
-      },
-      get children() {
         var _el$44 = _$createElement("span");
-        _$insert(_el$44, () => foldedPad() + foldedPct());
+        _$insert(_el$44, headMeta);
         _$effect((_$p) => _$setProp(_el$44, "style", {
-          fg: quotaColor(headPct() ?? 0, pal())
+          fg: dimColor(pal().muted, 0.6)
         }, _$p));
         return _el$44;
       }
     }), null);
-    _$insert(_el$38, _$createComponent(Show, {
+    _$insert(_el$41, _$createComponent(Show, {
+      get when() {
+        return _$memo(() => !!(open() && headClock()))() && headPad();
+      },
+      get children() {
+        var _el$45 = _$createElement("span");
+        _$insert(_el$45, () => headPad() + headClock());
+        _$effect((_$p) => _$setProp(_el$45, "style", {
+          fg: snap()?.stale === true ? pal().warning : dimColor(pal().muted, 0.7)
+        }, _$p));
+        return _el$45;
+      }
+    }), null);
+    _$insert(_el$41, _$createComponent(Show, {
+      get when() {
+        return _$memo(() => !!(!open() && foldedPct()))() && foldedPad();
+      },
+      get children() {
+        var _el$46 = _$createElement("span");
+        _$insert(_el$46, () => foldedPad() + foldedPct());
+        _$effect((_$p) => _$setProp(_el$46, "style", {
+          fg: quotaColor(headPct() ?? 0, pal())
+        }, _$p));
+        return _el$46;
+      }
+    }), null);
+    _$insert(_el$40, _$createComponent(Show, {
       get when() {
         return open();
       },
       get children() {
         return [(() => {
-          var _el$45 = _$createElement("text");
-          _$insert(_el$45, sep);
-          _$effect((_$p) => _$setProp(_el$45, "fg", pal().muted, _$p));
-          return _el$45;
+          var _el$47 = _$createElement("text");
+          _$insert(_el$47, sep);
+          _$effect((_$p) => _$setProp(_el$47, "fg", pal().muted, _$p));
+          return _el$47;
         })(), _$memo(() => body())];
       }
     }), null);
@@ -2562,14 +2575,14 @@ function QuotaPanel(props) {
       }, _v$1 = {
         fg: pal().primary
       };
-      _v$0 !== _p$.e && (_p$.e = _$setProp(_el$40, "style", _v$0, _p$.e));
-      _v$1 !== _p$.t && (_p$.t = _$setProp(_el$41, "style", _v$1, _p$.t));
+      _v$0 !== _p$.e && (_p$.e = _$setProp(_el$42, "style", _v$0, _p$.e));
+      _v$1 !== _p$.t && (_p$.t = _$setProp(_el$43, "style", _v$1, _p$.t));
       return _p$;
     }, {
       e: void 0,
       t: void 0
     });
-    return _el$38;
+    return _el$40;
   })();
   function toggle() {
     setOpen((prev) => {
@@ -2807,7 +2820,38 @@ function whenRendererReady(api, run) {
 }
 var tui = async (api, options) => {
   try {
-    let activeAdapter2 = function() {
+    let persistMagpieSeen2 = function() {
+      magpieSeenDirty = true;
+    }, flushMagpieSeen2 = function() {
+      if (!magpieSeenDirty) return;
+      try {
+        fs4.mkdirSync(path4.dirname(MAGPIE_SEEN_FILE), { recursive: true });
+        try {
+          fs4.chmodSync(MAGPIE_SEEN_FILE, 384);
+        } catch {
+        }
+        const obj = {};
+        for (const [group, v] of magpieGroupSeen) obj[group] = v;
+        const tmp = `${MAGPIE_SEEN_FILE}.tmp`;
+        fs4.writeFileSync(tmp, JSON.stringify(obj), { mode: 384 });
+        fs4.renameSync(tmp, MAGPIE_SEEN_FILE);
+        magpieSeenDirty = false;
+      } catch {
+      }
+    }, loadMagpieSeen2 = function() {
+      try {
+        if (!fs4.existsSync(MAGPIE_SEEN_FILE)) return;
+        const raw = JSON.parse(fs4.readFileSync(MAGPIE_SEEN_FILE, "utf8"));
+        const cutoff = Date.now() - 7 * 864e5;
+        for (const [group, v] of Object.entries(raw ?? {})) {
+          if (v && typeof v.provider === "string" && typeof v.lastSeen === "number" && v.lastSeen > cutoff) {
+            magpieGroupSeen.set(group, v);
+          }
+        }
+        trace(`magpie \u8DEF\u7531\u89C2\u6D4B(\u6587\u4EF6\u6062\u590D): ${[...magpieGroupSeen.keys()].join(",") || "(\u65E0)"}`);
+      } catch {
+      }
+    }, activeAdapter2 = function() {
       const list = candidates();
       const byId = detectedProviderID ? adapterForProviderId(detectedProviderID) : void 0;
       if (byId && list.includes(byId)) return byId;
@@ -2828,7 +2872,7 @@ var tui = async (api, options) => {
         void load2(true);
       }, delay);
     };
-    var activeAdapter = activeAdapter2, panelTitle = panelTitle2, scheduleRetry = scheduleRetry2;
+    var persistMagpieSeen = persistMagpieSeen2, flushMagpieSeen = flushMagpieSeen2, loadMagpieSeen = loadMagpieSeen2, activeAdapter = activeAdapter2, panelTitle = panelTitle2, scheduleRetry = scheduleRetry2;
     trace(`setup \u5F00\u59CB renderer=${String(api.renderer?.isRunning)}`);
     trace(`api \u6210\u5458: ${Object.keys(api).join(",")}`);
     trace(
@@ -2852,6 +2896,9 @@ var tui = async (api, options) => {
     let detectedProviderID;
     let detectedModelID;
     const magpieGroupSeen = /* @__PURE__ */ new Map();
+    const MAGPIE_SEEN_FILE = path4.join(os4.homedir(), ".local", "state", "opencode", "quota-switch-magpie.json");
+    let magpieSeenDirty = false;
+    loadMagpieSeen2();
     let unsupportedProviderID;
     let currentSessionID;
     let hasDetected = false;
@@ -2956,6 +3003,7 @@ var tui = async (api, options) => {
           const mag = quota.magpie;
           if (mag) {
             for (const g of mag.activeGroups) magpieGroupSeen.set(g.group, { provider: g.provider, lastSeen: Date.now() });
+            persistMagpieSeen2();
           }
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
@@ -3001,7 +3049,13 @@ var tui = async (api, options) => {
           title,
           theme: api.theme,
           kv,
-          routeModelID: () => detectedModelID
+          routeModelID: () => detectedModelID,
+          routeHint: () => {
+            if (!detectedModelID) return void 0;
+            const group = detectedModelID.startsWith("group/") ? detectedModelID : `group/${detectedModelID}`;
+            const hit = magpieGroupSeen.get(group) ?? magpieGroupSeen.get(detectedModelID);
+            return hit ? { provider: hit.provider, lastSeen: hit.lastSeen } : void 0;
+          }
         });
       } catch (err) {
         trace(`render #${renderCount} THREW: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
@@ -3041,6 +3095,7 @@ var tui = async (api, options) => {
           if (!mag) return;
           for (const g of mag.activeGroups ?? []) {
             magpieGroupSeen.set(g.group, { provider: g.provider, lastSeen: Date.now() });
+            persistMagpieSeen2();
           }
           const cur = snapshot();
           const quota = cur?.quota;
@@ -3067,6 +3122,7 @@ var tui = async (api, options) => {
     ) ?? []).filter((off) => typeof off === "function");
     const timer = setInterval(() => void load2(false), intervalMs);
     const watchTimer = setInterval(() => {
+      flushMagpieSeen2();
       void (async () => {
         if (stopped) return;
         const before = detectedProviderID;
