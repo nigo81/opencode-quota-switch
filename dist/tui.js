@@ -2390,12 +2390,15 @@ function QuotaPanel(props) {
     const hint = props.routeHint?.();
     const acctRaw = m.route.provider ?? hint?.provider;
     const acctLabel = acctRaw ? magpieProviderShort(acctRaw) : void 0;
+    const served = m.servedModel?.includes("/") ? m.servedModel.slice(m.servedModel.indexOf("/") + 1) : m.servedModel;
+    const modelLabel = served ?? magpieRouteModelLabel();
     const subCount = (props.subModels?.() ?? []).length;
     const subSuffix = subCount > 0 ? ` +${subCount}` : "";
+    const routeBase = acctLabel ? `${acctLabel} \xB7 ${modelLabel}` : modelLabel;
     rows.push((() => {
       var _el$22 = _$createElement("text"), _el$23 = _$createElement("span");
       _$insertNode(_el$22, _el$23);
-      _$insert(_el$23, () => truncateVisual(acctLabel ? `${acctLabel} \xB7 ${magpieRouteModelLabel()}${subSuffix}` : `${magpieRouteModelLabel()}${subSuffix}`, gauge() - 10));
+      _$insert(_el$23, () => truncateVisual(routeBase + subSuffix, gauge() - (m.route.activeNow ? 2 : 0) - (acctLabel ? 0 : 10)));
       _$insert(_el$22, _$createComponent(Show, {
         get when() {
           return m.route.activeNow;

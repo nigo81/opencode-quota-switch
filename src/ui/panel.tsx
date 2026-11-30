@@ -479,21 +479,22 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
       rows.push(<Notice icon="!" text={`密钥 ${m.keyLimit.key} 受限`} fg={pal().error} />)
     }
 
-    // ② 路由行：账号在前（先答「用的哪个号」），tier 次要；● = 此刻有在途请求。
+    // ② 路由行：账号 + 实际服务的模型（servedModel，route?session= 独有）——
+    // 「我现在用的到底是什么」的直接答案；served 缺席时退回路由组名（tier-fast）。
     // 本次快照没观测到 → 用持久化的上次观测（路由组配置稳定，历史依然准确）；
     // 从未观测过 → 模型名 + 灰字「路由待观测」，发第一条消息后几秒内自动补上
     const hint = props.routeHint?.()
     const acctRaw = m.route.provider ?? hint?.provider
     const acctLabel = acctRaw ? magpieProviderShort(acctRaw) : undefined
+    const served = m.servedModel?.includes("/") ? m.servedModel.slice(m.servedModel.indexOf("/") + 1) : m.servedModel
+    const modelLabel = served ?? magpieRouteModelLabel()
     const subCount = (props.subModels?.() ?? []).length
     const subSuffix = subCount > 0 ? ` +${subCount}` : ""
+    const routeBase = acctLabel ? `${acctLabel} · ${modelLabel}` : modelLabel
     rows.push(
       <text>
         <span style={{ fg: pal().info }}>
-          {truncateVisual(
-            acctLabel ? `${acctLabel} · ${magpieRouteModelLabel()}${subSuffix}` : `${magpieRouteModelLabel()}${subSuffix}`,
-            gauge() - 10,
-          )}
+          {truncateVisual(routeBase + subSuffix, gauge() - (m.route.activeNow ? 2 : 0) - (acctLabel ? 0 : 10))}
         </span>
         <Show when={m.route.activeNow}>
           <span style={{ fg: pal().accent }}>{" ●"}</span>
