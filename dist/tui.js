@@ -2501,110 +2501,35 @@ function QuotaPanel(props) {
       kind,
       fam
     } of winRows) {
-      const cd = fam.sameReset && fam.resetAt !== void 0 ? shortCountdown({
-        resetAt: fam.resetAt
-      }) : "";
+      const pctText = `${Math.round(fam.usedPct)}%`;
+      const render = (barW, withStar, withRem, withBar) => {
+        const star = withStar && fam.counted > 1 ? `*${fam.counted}` : "";
+        const label = `${fam.label}${star}`;
+        if (!withBar) return `${label} ${pctText}${withRem ? ` \u5269${formatNumber(fam.remainingNum ?? 0)}` : ""}`;
+        const bar = progressBar(fam.usedPct, barW);
+        return `${label} [${bar}] ${pctText}${withRem ? ` \u5269${formatNumber(fam.remainingNum ?? 0)}` : ""}`;
+      };
+      let line;
       if (kind === "amount") {
-        const rem = formatNumber(fam.remainingNum ?? 0);
-        const lim = formatNumber(fam.limitNum ?? 0);
-        const frac = `\u5269${rem}/${lim}`;
-        const pctText2 = `${Math.round(fam.usedPct)}%`;
-        const star2 = fam.counted > 1 ? `*${fam.counted}` : "";
-        let label = fam.label + star2;
-        let line = `${label} ${frac} ${pctText2}`;
-        if (visualWidth(line) + (cd ? 1 + visualWidth(cd) : 0) <= gauge()) line += cd ? " " + cd : "";
-        else if (star2 && visualWidth(`${fam.label} ${frac} ${pctText2}`) + (cd ? 1 + visualWidth(cd) : 0) <= gauge()) {
-          label = fam.label;
-          line = `${label} ${frac} ${pctText2}` + (cd ? " " + cd : "");
-        } else if (visualWidth(`${label} ${frac}`) + 1 + 4 <= gauge()) {
-          line = `${label} ${frac} ${pctText2}`;
-        } else {
-          line = `${label} ${frac}`;
-        }
-        rows.push((() => {
-          var _el$28 = _$createElement("text"), _el$29 = _$createElement("span"), _el$30 = _$createElement("span"), _el$31 = _$createElement("span");
-          _$insertNode(_el$28, _el$29);
-          _$insertNode(_el$28, _el$30);
-          _$insertNode(_el$28, _el$31);
-          _$insert(_el$29, () => truncateVisual(label, 6));
-          _$insert(_el$30, " " + frac);
-          _$insert(_el$31, " " + pctText2);
-          _$insert(_el$28, _$createComponent(Show, {
-            get when() {
-              return line.endsWith(cd) && cd !== "";
-            },
-            get children() {
-              var _el$32 = _$createElement("span");
-              _$insert(_el$32, cd);
-              _$effect((_$p) => _$setProp(_el$32, "style", {
-                fg: pal().muted
-              }, _$p));
-              return _el$32;
-            }
-          }), null);
-          _$effect((_p$) => {
-            var _v$5 = {
-              fg: pal().muted
-            }, _v$6 = {
-              fg: quotaColor(fam.usedPct, pal())
-            }, _v$7 = {
-              fg: pal().muted
-            };
-            _v$5 !== _p$.e && (_p$.e = _$setProp(_el$29, "style", _v$5, _p$.e));
-            _v$6 !== _p$.t && (_p$.t = _$setProp(_el$30, "style", _v$6, _p$.t));
-            _v$7 !== _p$.a && (_p$.a = _$setProp(_el$31, "style", _v$7, _p$.a));
-            return _p$;
-          }, {
-            e: void 0,
-            t: void 0,
-            a: void 0
-          });
-          return _el$28;
-        })());
-        continue;
+        line = [9, 8, 7, 6, 5, 4, 3].map((bw) => render(bw, true, true, true)).find((l) => visualWidth(l) <= gauge()) ?? [6, 5, 4, 3].map((bw) => render(bw, false, true, true)).find((l) => visualWidth(l) <= gauge()) ?? [4, 3].map((bw) => render(bw, false, false, true)).find((l) => visualWidth(l) <= gauge()) ?? render(0, false, false, false);
+      } else {
+        const star = fam.counted > 1 ? `*${fam.counted}` : "";
+        const barWidth = Math.max(1, Math.min(8, gauge() - 4 - 2 - 4 - 2 - 5 - visualWidth(star)));
+        const bar = progressBar(fam.usedPct, barWidth);
+        const cd = fam.sameReset && fam.resetAt !== void 0 ? shortCountdown({
+          resetAt: fam.resetAt
+        }) : "";
+        const cdText = cd === "" ? "" : " ".repeat(Math.max(1, gauge() - 4 - visualWidth(star) - 1 - barWidth - 1 - 4 - 1 - visualWidth(cd))) + cd;
+        line = `${fam.label}${star} [${bar}] ${pctText}${cdText}`;
       }
-      const star = fam.counted > 1 ? `*${fam.counted}` : "";
-      const pctText = `${Math.round(fam.usedPct)}%`.padStart(4);
-      const barWidth = Math.max(1, Math.min(8, gauge() - 4 - 2 - 4 - 2 - 5 - visualWidth(star)));
-      const bar = progressBar(fam.usedPct, barWidth);
-      const cdText = cd === "" ? "" : " ".repeat(Math.max(1, gauge() - 4 - visualWidth(star) - 1 - barWidth - 1 - 4 - 1 - visualWidth(cd))) + cd;
       rows.push((() => {
-        var _el$33 = _$createElement("text"), _el$34 = _$createElement("span"), _el$35 = _$createElement("span"), _el$36 = _$createElement("span");
-        _$insertNode(_el$33, _el$34);
-        _$insertNode(_el$33, _el$35);
-        _$insertNode(_el$33, _el$36);
-        _$insert(_el$34, () => truncateVisual(fam.label + star, 6));
-        _$insert(_el$35, " " + bar);
-        _$insert(_el$36, " " + pctText);
-        _$insert(_el$33, _$createComponent(Show, {
-          when: cdText,
-          get children() {
-            var _el$37 = _$createElement("span");
-            _$insert(_el$37, cdText);
-            _$effect((_$p) => _$setProp(_el$37, "style", {
-              fg: pal().muted
-            }, _$p));
-            return _el$37;
-          }
-        }), null);
-        _$effect((_p$) => {
-          var _v$8 = {
-            fg: pal().muted
-          }, _v$9 = {
-            fg: pal().text
-          }, _v$0 = {
-            fg: quotaColor(fam.usedPct, pal())
-          };
-          _v$8 !== _p$.e && (_p$.e = _$setProp(_el$34, "style", _v$8, _p$.e));
-          _v$9 !== _p$.t && (_p$.t = _$setProp(_el$35, "style", _v$9, _p$.t));
-          _v$0 !== _p$.a && (_p$.a = _$setProp(_el$36, "style", _v$0, _p$.a));
-          return _p$;
-        }, {
-          e: void 0,
-          t: void 0,
-          a: void 0
-        });
-        return _el$33;
+        var _el$28 = _$createElement("text"), _el$29 = _$createElement("span");
+        _$insertNode(_el$28, _el$29);
+        _$insert(_el$29, () => truncateVisual(line, gauge()));
+        _$effect((_$p) => _$setProp(_el$29, "style", {
+          fg: pal().muted
+        }, _$p));
+        return _el$28;
       })());
     }
     if (acctRaw !== void 0 && winRows.length === 0) {
@@ -2618,26 +2543,26 @@ function QuotaPanel(props) {
     }
     const poolLine = `\u8D26\u53F7\u6C60 ${m.pool.usable}/${m.pool.total} \u53EF\u7528`;
     rows.push((() => {
-      var _el$38 = _$createElement("text"), _el$39 = _$createElement("span"), _el$40 = _$createElement("span");
-      _$insertNode(_el$38, _el$39);
-      _$insertNode(_el$38, _el$40);
-      _$setProp(_el$38, "onMouseUp", toggleL3);
-      _$insert(_el$39, () => l3Open() ? FOLD_SUB_OPEN : FOLD_SUB_SHUT);
-      _$insert(_el$40, () => truncateVisual(poolLine, gauge() - 2));
+      var _el$30 = _$createElement("text"), _el$31 = _$createElement("span"), _el$32 = _$createElement("span");
+      _$insertNode(_el$30, _el$31);
+      _$insertNode(_el$30, _el$32);
+      _$setProp(_el$30, "onMouseUp", toggleL3);
+      _$insert(_el$31, () => l3Open() ? FOLD_SUB_OPEN : FOLD_SUB_SHUT);
+      _$insert(_el$32, () => truncateVisual(poolLine, gauge() - 2));
       _$effect((_p$) => {
-        var _v$1 = {
+        var _v$5 = {
           fg: pal().muted
-        }, _v$10 = {
+        }, _v$6 = {
           fg: m.pool.usable < m.pool.total ? pal().warning : pal().success
         };
-        _v$1 !== _p$.e && (_p$.e = _$setProp(_el$39, "style", _v$1, _p$.e));
-        _v$10 !== _p$.t && (_p$.t = _$setProp(_el$40, "style", _v$10, _p$.t));
+        _v$5 !== _p$.e && (_p$.e = _$setProp(_el$31, "style", _v$5, _p$.e));
+        _v$6 !== _p$.t && (_p$.t = _$setProp(_el$32, "style", _v$6, _p$.t));
         return _p$;
       }, {
         e: void 0,
         t: void 0
       });
-      return _el$38;
+      return _el$30;
     })());
     if (l3Open()) {
       const l3rows = magpieL3Rows(m);
@@ -2645,47 +2570,47 @@ function QuotaPanel(props) {
       const shown = l3rows.slice(0, MAX);
       for (const r of shown) {
         rows.push((() => {
-          var _el$41 = _$createElement("text"), _el$42 = _$createElement("span");
-          _$insertNode(_el$41, _el$42);
-          _$insert(_el$42, () => truncateVisual(r.text, gauge()));
-          _$effect((_$p) => _$setProp(_el$42, "style", {
+          var _el$33 = _$createElement("text"), _el$34 = _$createElement("span");
+          _$insertNode(_el$33, _el$34);
+          _$insert(_el$34, () => truncateVisual(r.text, gauge()));
+          _$effect((_$p) => _$setProp(_el$34, "style", {
             fg: r.muted ? pal().muted : r.routed ? pal().accent : pal().info
           }, _$p));
-          return _el$41;
+          return _el$33;
         })());
       }
       for (const g of [...subGroups].slice(0, 2)) {
         const shortModel = g.startsWith("group/") ? g.slice(6) : g;
         rows.push((() => {
-          var _el$43 = _$createElement("text"), _el$44 = _$createElement("span");
-          _$insertNode(_el$43, _el$44);
-          _$insert(_el$44, () => truncateVisual(` \u5B50\u4EE3\u7406 \u2192 ${shortModel}`, gauge()));
-          _$effect((_$p) => _$setProp(_el$44, "style", {
+          var _el$35 = _$createElement("text"), _el$36 = _$createElement("span");
+          _$insertNode(_el$35, _el$36);
+          _$insert(_el$36, () => truncateVisual(` \u5B50\u4EE3\u7406 \u2192 ${shortModel}`, gauge()));
+          _$effect((_$p) => _$setProp(_el$36, "style", {
             fg: pal().muted
           }, _$p));
-          return _el$43;
+          return _el$35;
         })());
       }
       if (subGroups.size > 2) {
         rows.push((() => {
-          var _el$45 = _$createElement("text"), _el$46 = _$createElement("span");
-          _$insertNode(_el$45, _el$46);
-          _$insert(_el$46, () => ` \u53E6 ${subGroups.size - 2} \u4E2A\u5B50\u6A21\u578B`);
-          _$effect((_$p) => _$setProp(_el$46, "style", {
+          var _el$37 = _$createElement("text"), _el$38 = _$createElement("span");
+          _$insertNode(_el$37, _el$38);
+          _$insert(_el$38, () => ` \u53E6 ${subGroups.size - 2} \u4E2A\u5B50\u6A21\u578B`);
+          _$effect((_$p) => _$setProp(_el$38, "style", {
             fg: pal().muted
           }, _$p));
-          return _el$45;
+          return _el$37;
         })());
       }
       for (const f of magpieL3Footers(m, shown.length)) {
         rows.push((() => {
-          var _el$47 = _$createElement("text"), _el$48 = _$createElement("span");
-          _$insertNode(_el$47, _el$48);
-          _$insert(_el$48, () => truncateVisual(f, gauge()));
-          _$effect((_$p) => _$setProp(_el$48, "style", {
+          var _el$39 = _$createElement("text"), _el$40 = _$createElement("span");
+          _$insertNode(_el$39, _el$40);
+          _$insert(_el$40, () => truncateVisual(f, gauge()));
+          _$effect((_$p) => _$setProp(_el$40, "style", {
             fg: pal().muted
           }, _$p));
-          return _el$47;
+          return _el$39;
         })());
       }
     }
@@ -2790,11 +2715,11 @@ function QuotaPanel(props) {
     return rows;
   };
   return (() => {
-    var _el$49 = _$createElement("box"), _el$50 = _$createElement("text"), _el$51 = _$createElement("span"), _el$52 = _$createElement("span");
-    _$insertNode(_el$49, _el$50);
+    var _el$41 = _$createElement("box"), _el$42 = _$createElement("text"), _el$43 = _$createElement("span"), _el$44 = _$createElement("span");
+    _$insertNode(_el$41, _el$42);
     var _ref$ = boxEl;
-    typeof _ref$ === "function" ? _$use(_ref$, _el$49) : boxEl = _el$49;
-    _$spread(_el$49, _$mergeProps(borderProps, {
+    typeof _ref$ === "function" ? _$use(_ref$, _el$41) : boxEl = _el$41;
+    _$spread(_el$41, _$mergeProps(borderProps, {
       "paddingTop": 0,
       "paddingBottom": 0,
       get paddingLeft() {
@@ -2807,77 +2732,77 @@ function QuotaPanel(props) {
       "gap": 0,
       "onSizeChange": measure
     }), true);
-    _$insertNode(_el$50, _el$51);
-    _$insertNode(_el$50, _el$52);
-    _$setProp(_el$50, "onMouseUp", toggle);
-    _$insert(_el$51, () => open() ? FOLD_OPEN : FOLD_SHUT);
-    _$insert(_el$52, headTitle);
-    _$insert(_el$50, _$createComponent(Show, {
+    _$insertNode(_el$42, _el$43);
+    _$insertNode(_el$42, _el$44);
+    _$setProp(_el$42, "onMouseUp", toggle);
+    _$insert(_el$43, () => open() ? FOLD_OPEN : FOLD_SHUT);
+    _$insert(_el$44, headTitle);
+    _$insert(_el$42, _$createComponent(Show, {
       get when() {
         return headMeta();
       },
       get children() {
-        var _el$53 = _$createElement("span");
-        _$insert(_el$53, headMeta);
-        _$effect((_$p) => _$setProp(_el$53, "style", {
+        var _el$45 = _$createElement("span");
+        _$insert(_el$45, headMeta);
+        _$effect((_$p) => _$setProp(_el$45, "style", {
           fg: dimColor(pal().muted, 0.6)
         }, _$p));
-        return _el$53;
+        return _el$45;
       }
     }), null);
-    _$insert(_el$50, _$createComponent(Show, {
+    _$insert(_el$42, _$createComponent(Show, {
       get when() {
         return _$memo(() => !!(open() && headClock()))() && headPad();
       },
       get children() {
-        var _el$54 = _$createElement("span");
-        _$insert(_el$54, () => headPad() + headClock());
-        _$effect((_$p) => _$setProp(_el$54, "style", {
+        var _el$46 = _$createElement("span");
+        _$insert(_el$46, () => headPad() + headClock());
+        _$effect((_$p) => _$setProp(_el$46, "style", {
           fg: snap()?.stale === true ? pal().warning : dimColor(pal().muted, 0.7)
         }, _$p));
-        return _el$54;
+        return _el$46;
       }
     }), null);
-    _$insert(_el$50, _$createComponent(Show, {
+    _$insert(_el$42, _$createComponent(Show, {
       get when() {
         return _$memo(() => !!(!open() && foldedPct()))() && foldedPad();
       },
       get children() {
-        var _el$55 = _$createElement("span");
-        _$insert(_el$55, () => foldedPad() + foldedPct());
-        _$effect((_$p) => _$setProp(_el$55, "style", {
+        var _el$47 = _$createElement("span");
+        _$insert(_el$47, () => foldedPad() + foldedPct());
+        _$effect((_$p) => _$setProp(_el$47, "style", {
           fg: quotaColor(headPct() ?? 0, pal())
         }, _$p));
-        return _el$55;
+        return _el$47;
       }
     }), null);
-    _$insert(_el$49, _$createComponent(Show, {
+    _$insert(_el$41, _$createComponent(Show, {
       get when() {
         return open();
       },
       get children() {
         return [(() => {
-          var _el$56 = _$createElement("text");
-          _$insert(_el$56, sep);
-          _$effect((_$p) => _$setProp(_el$56, "fg", pal().muted, _$p));
-          return _el$56;
+          var _el$48 = _$createElement("text");
+          _$insert(_el$48, sep);
+          _$effect((_$p) => _$setProp(_el$48, "fg", pal().muted, _$p));
+          return _el$48;
         })(), _$memo(() => body())];
       }
     }), null);
     _$effect((_p$) => {
-      var _v$11 = {
+      var _v$7 = {
         fg: pal().muted
-      }, _v$12 = {
+      }, _v$8 = {
         fg: pal().primary
       };
-      _v$11 !== _p$.e && (_p$.e = _$setProp(_el$51, "style", _v$11, _p$.e));
-      _v$12 !== _p$.t && (_p$.t = _$setProp(_el$52, "style", _v$12, _p$.t));
+      _v$7 !== _p$.e && (_p$.e = _$setProp(_el$43, "style", _v$7, _p$.e));
+      _v$8 !== _p$.t && (_p$.t = _$setProp(_el$44, "style", _v$8, _p$.t));
       return _p$;
     }, {
       e: void 0,
       t: void 0
     });
-    return _el$49;
+    return _el$41;
   })();
   function toggle() {
     setOpen((prev) => {

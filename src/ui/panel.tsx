@@ -514,52 +514,36 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
     // ③④ 默认窗口行：`5h  ▓░░░░░░░  7%  4h12m` 一行一窗口（周期 ≤7d，按周期升序）
     const winRows = magpieDefaultRows(m, acctRaw)
     for (const { kind, fam } of winRows) {
-      const cd = fam.sameReset && fam.resetAt !== undefined ? shortCountdown({ resetAt: fam.resetAt } as MagpieWindowLike) : ""
-      if (kind === "amount") {
-        // 剩 余/总量（用户定则：看总积分的「实际可用」，「剩」字标极性；% 保持全站已用口径）
-        const rem = formatNumber(fam.remainingNum ?? 0)
-        const lim = formatNumber(fam.limitNum ?? 0)
-        const frac = `剩${rem}/${lim}`
-        const pctText = `${Math.round(fam.usedPct)}%`
-        // 阶梯（oracle §3.6）：放不下先丢倒计时 → *N → pct → 分母，永不截断
-        const star = fam.counted > 1 ? `*${fam.counted}` : ""
-        let label = fam.label + star
-        let line = `${label} ${frac} ${pctText}`
-        if (visualWidth(line) + (cd ? 1 + visualWidth(cd) : 0) <= gauge()) line += cd ? " " + cd : ""
-        else if (star && visualWidth(`${fam.label} ${frac} ${pctText}`) + (cd ? 1 + visualWidth(cd) : 0) <= gauge()) {
-          label = fam.label
-          line = `${label} ${frac} ${pctText}` + (cd ? " " + cd : "")
-        } else if (visualWidth(`${label} ${frac}`) + 1 + 4 <= gauge()) {
-          line = `${label} ${frac} ${pctText}`
-        } else {
-          line = `${label} ${frac}`
-        }
-        rows.push(
-          <text>
-            <span style={{ fg: pal().muted }}>{truncateVisual(label, 6)}</span>
-            <span style={{ fg: quotaColor(fam.usedPct, pal()) }}>{" " + frac}</span>
-            <span style={{ fg: pal().muted }}>{" " + pctText}</span>
-            <Show when={line.endsWith(cd) && cd !== ""}>
-              <span style={{ fg: pal().muted }}>{cd}</span>
-            </Show>
-          </text>,
-        )
-        continue
+      const pctText = `${Math.round(fam.usedPct)}%`
+      // 阶梯拼装（oracle §3.6 + 用户反馈「要有进度条」）：条+百分比+剩余 三要素保底，
+      // 放不下按序丢 *N → 剩余 → 条，永不截断/折行
+      const render = (barW: number, withStar: boolean, withRem: boolean, withBar: boolean): string => {
+        const star = withStar && fam.counted > 1 ? `*${fam.counted}` : ""
+        const label = `${fam.label}${star}`
+        if (!withBar) return `${label} ${pctText}${withRem ? " " + `剩${formatNumber(fam.remainingNum ?? 0)}` : ""}`
+        const bar = progressBar(fam.usedPct, barW)
+        return `${label} [${bar}] ${pctText}${withRem ? " " + `剩${formatNumber(fam.remainingNum ?? 0)}` : ""}`
       }
-      // pct 形态（订阅窗/无绝对量族）：label*N + 条 + % + 倒计时
-      const star = fam.counted > 1 ? `*${fam.counted}` : ""
-      const pctText = `${Math.round(fam.usedPct)}%`.padStart(4)
-      const barWidth = Math.max(1, Math.min(8, gauge() - 4 - 2 - 4 - 2 - 5 - visualWidth(star)))
-      const bar = progressBar(fam.usedPct, barWidth)
-      const cdText = cd === "" ? "" : (" ".repeat(Math.max(1, gauge() - 4 - visualWidth(star) - 1 - barWidth - 1 - 4 - 1 - visualWidth(cd))) + cd)
+      let line: string
+      if (kind === "amount") {
+        // 档位：条 9→3 全量 → 丢*N → 丢剩余 → 无条保底
+        line =
+          [9, 8, 7, 6, 5, 4, 3].map((bw) => render(bw, true, true, true)).find((l) => visualWidth(l) <= gauge()) ??
+          [6, 5, 4, 3].map((bw) => render(bw, false, true, true)).find((l) => visualWidth(l) <= gauge()) ??
+          [4, 3].map((bw) => render(bw, false, false, true)).find((l) => visualWidth(l) <= gauge()) ??
+          render(0, false, false, false)
+      } else {
+        // pct 形态（订阅窗族，无绝对量）：条 + % (+倒计时)
+        const star = fam.counted > 1 ? `*${fam.counted}` : ""
+        const barWidth = Math.max(1, Math.min(8, gauge() - 4 - 2 - 4 - 2 - 5 - visualWidth(star)))
+        const bar = progressBar(fam.usedPct, barWidth)
+        const cd = fam.sameReset && fam.resetAt !== undefined ? shortCountdown({ resetAt: fam.resetAt } as MagpieWindowLike) : ""
+        const cdText = cd === "" ? "" : (" ".repeat(Math.max(1, gauge() - 4 - visualWidth(star) - 1 - barWidth - 1 - 4 - 1 - visualWidth(cd))) + cd)
+        line = `${fam.label}${star} [${bar}] ${pctText}${cdText}`
+      }
       rows.push(
         <text>
-          <span style={{ fg: pal().muted }}>{truncateVisual(fam.label + star, 6)}</span>
-          <span style={{ fg: pal().text }}>{" " + bar}</span>
-          <span style={{ fg: quotaColor(fam.usedPct, pal()) }}>{" " + pctText}</span>
-          <Show when={cdText}>
-            <span style={{ fg: pal().muted }}>{cdText}</span>
-          </Show>
+          <span style={{ fg: pal().muted }}>{truncateVisual(line, gauge())}</span>
         </text>,
       )
     }
