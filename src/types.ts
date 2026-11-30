@@ -93,6 +93,13 @@ export type MagpieAccount = {
   windows: MagpieWindow[]
   /** 路由观测命中该 provider（最近一次 concurrency 快照里有本组的在途请求） */
   active?: boolean
+  /**
+   * 账号来源：list = /quotas 列表（订阅/plan 类）；history = /quotas/history 合成
+   *（coding plan key 如 zhipu，magpie 不把它标进 /quotas 列表，但 history 有它的窗口）
+   */
+  source?: "list" | "history"
+  /** history 合成时的采样时刻（epoch ms）；history 采样间隔约 7-14 分钟 */
+  sampledAt?: number
 }
 
 export type MagpieSnapshot = {
@@ -106,6 +113,8 @@ export type MagpieSnapshot = {
   pool: { usable: number; total: number; exhausted: number }
   /** 路由观测。provider=undefined 表示还没观测到过；activeNow=本次快照里有在途；group=当前组的网关模型 id */
   route: { provider?: string; group?: string; activeNow: boolean; observedAt: number }
+  /** 路由命中的上游模型名（route?session= 独有，如 zhipu/glm-5.3-flash） */
+  servedModel?: string
   /** 本次快照里全部有在途请求的组（多模型观测，活跃组行用） */
   activeGroups: Array<{ group: string; provider: string }>
   /** 网关密钥限额（limit 端点；失败为 undefined） */
@@ -121,5 +130,5 @@ export type ProviderLike = {
   apiKey?: string
 }
 
-/** fetchQuota 的可选上下文。modelID = 宿主当前模型的 modelID（magpie 路由 join 用） */
-export type FetchCtx = { modelID?: string }
+/** fetchQuota 的可选上下文。modelID = 宿主当前模型的 modelID；sessionID = 当前会话 id（route?session= 用） */
+export type FetchCtx = { modelID?: string; sessionID?: string }

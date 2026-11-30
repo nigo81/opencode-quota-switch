@@ -46,6 +46,27 @@ function rankSessions(list) {
   cands.sort((a, b) => a.tier - b.tier || b.t - a.t);
   return cands;
 }
+function collectSubModels(arr, mainID, nowMs, mainModelKey) {
+  const cutoff = nowMs - 15 * 6e4;
+  const out = /* @__PURE__ */ new Map();
+  for (const s of arr) {
+    if (!isSubSession(s)) continue;
+    const parent = typeof s.parentID === "string" ? s.parentID : typeof s.parent_id === "string" ? s.parent_id : void 0;
+    if (parent !== mainID) continue;
+    const score = sessionTimeScore(s);
+    if (score && score.t < cutoff) continue;
+    const m = rec(s["model"]);
+    const pid = typeof m?.["providerID"] === "string" ? m["providerID"] : void 0;
+    const mid = typeof m?.["id"] === "string" ? m["id"] : void 0;
+    if (!pid || !mid) continue;
+    const key = `${pid}/${mid}`;
+    if (mainModelKey !== void 0 && (key === mainModelKey || mid === mainModelKey)) continue;
+    if (!out.has(key)) {
+      out.set(key, { agent: typeof s.agent === "string" ? s.agent : void 0, model: key });
+    }
+  }
+  return [...out.values()];
+}
 function pickMostViewedSession(list) {
   const best = rankSessions(list)[0];
   if (!best) return void 0;
@@ -117,6 +138,12 @@ function providerIDFromMessages(payload, known) {
   }
   return void 0;
 }
+function pickModelKey(s) {
+  if (!s) return void 0;
+  const m = rec(s["model"]);
+  const mid = typeof m?.["id"] === "string" ? m["id"] : void 0;
+  return mid;
+}
 function errText(e) {
   return e instanceof Error ? e.message.split("\n")[0] : "?";
 }
@@ -155,45 +182,7 @@ async function detectActiveProvider(api, opts = {}) {
   const a = rec(api) ?? {};
   const ui = rec(a.ui) ?? {};
   const client = rec(a.client) ?? {};
-  const uiModel = rec(ui.model) ?? {};
-  for (const key of ["current", "selected", "active", "value"]) {
-    const v = uiModel[key];
-    if (v === void 0) continue;
-    const isFn = typeof v === "function";
-    let r = v;
-    if (isFn) {
-      try {
-        r = v.call(uiModel);
-      } catch {
-        continue;
-      }
-      if (isThenable(r)) continue;
-    }
-    const id = pickProviderIDFromModelLike(r, known);
-    if (id) {
-      const rr = rec(r);
-      let mid;
-      for (const mk of ["modelID", "modelId"]) {
-        const v2 = rr?.[mk];
-        if (typeof v2 === "string" && v2 !== "") {
-          mid = v2;
-          break;
-        }
-      }
-      if (!mid) {
-        const sub = rec(rr?.["info"]) ?? rec(rr?.["model"]);
-        for (const mk of ["modelID", "modelId"]) {
-          const v2 = sub?.[mk];
-          if (typeof v2 === "string" && v2 !== "") {
-            mid = v2;
-            break;
-          }
-        }
-      }
-      notes.push(isFn ? `api.ui.model.${key}() \u2192 ${id}` : `api.ui.model.${key} \u2192 ${id}`);
-      return mid ? { providerID: id, modelID: mid, notes } : { providerID: id, notes };
-    }
-  }
+  const wantID = typeof opts.sessionID === "string" ? opts.sessionID.trim() : "";
   const SESSION_LIST_LIMIT = 200;
   let listPromise;
   const fetchSessionList = () => {
@@ -235,7 +224,60 @@ async function detectActiveProvider(api, opts = {}) {
     })();
     return listPromise;
   };
-  const wantID = typeof opts.sessionID === "string" ? opts.sessionID.trim() : "";
+  const uiModel = rec(ui.model) ?? {};
+  for (const key of ["current", "selected", "active", "value"]) {
+    const v = uiModel[key];
+    if (v === void 0) continue;
+    const isFn = typeof v === "function";
+    let r = v;
+    if (isFn) {
+      try {
+        r = v.call(uiModel);
+      } catch {
+        continue;
+      }
+      if (isThenable(r)) continue;
+    }
+    const id = pickProviderIDFromModelLike(r, known);
+    if (id) {
+      const rr = rec(r);
+      let mid;
+      for (const mk of ["modelID", "modelId"]) {
+        const v2 = rr?.[mk];
+        if (typeof v2 === "string" && v2 !== "") {
+          mid = v2;
+          break;
+        }
+      }
+      if (!mid) {
+        const sub = rec(rr?.["info"]) ?? rec(rr?.["model"]);
+        for (const mk of ["modelID", "modelId"]) {
+          const v2 = sub?.[mk];
+          if (typeof v2 === "string" && v2 !== "") {
+            mid = v2;
+            break;
+          }
+        }
+      }
+      notes.push(isFn ? `api.ui.model.${key}() \u2192 ${id}` : `api.ui.model.${key} \u2192 ${id}`);
+      let subModels;
+      if (id === "magpie") {
+        try {
+          const arr2 = await fetchSessionList();
+          if (arr2) {
+            const mainID = wantID !== "" ? wantID : void 0;
+            if (mainID) subModels = collectSubModels(arr2, mainID, Date.now(), mid);
+          }
+        } catch {
+        }
+      }
+      if (subModels !== void 0) {
+        return mid ? { providerID: id, modelID: mid, mainSessionID: wantID || void 0, subModels, notes } : { providerID: id, notes };
+      }
+      if (mid) return { providerID: id, modelID: mid, mainSessionID: wantID || void 0, notes };
+      return { providerID: id, notes };
+    }
+  }
   if (wantID !== "") {
     const arr2 = await fetchSessionList();
     if (!arr2) {
@@ -258,7 +300,8 @@ async function detectActiveProvider(api, opts = {}) {
         const id = pickProviderIDFromModelLike(hit, known);
         if (id) {
           notes.push(`client.session.list() \u7CBE\u786E\u5339\u914D session=\u2026${wantID.slice(-6)} \u2192 ${id}`);
-          return { providerID: id, notes };
+          const subs = id === "magpie" && arr2 ? collectSubModels(arr2, wantID, Date.now(), pickModelKey(hit)) : void 0;
+          return subs !== void 0 ? { providerID: id, mainSessionID: wantID, subModels: subs, notes } : { providerID: id, notes };
         }
         notes.push(
           `\u7CBE\u786E\u5339\u914D\u547D\u4E2D\u4F46\u6CA1\u6709 model \u5B57\u6BB5\uFF08session=\u2026${wantID.slice(-6)}\uFF0Ckeys=${keyList(hit)}\uFF09`
@@ -275,7 +318,9 @@ async function detectActiveProvider(api, opts = {}) {
       notes.push(
         `client.session.list() ${arr.length} \u6761 \u2192 \u5F53\u524D\u4F1A\u8BDD \u2026${best?.id?.slice(-6)} (${best?.rankBy}) \u2192 ${id} | top3 ${top}`
       );
-      return { providerID: id, notes };
+      const mainID = typeof best?.id === "string" ? best.id : void 0;
+      const subs = id === "magpie" && arr && mainID ? collectSubModels(arr, mainID, Date.now(), pickModelKey(best?.session)) : void 0;
+      return subs !== void 0 ? { providerID: id, mainSessionID: mainID, subModels: subs, notes } : { providerID: id, notes };
     }
     notes.push(`client.session.list() ${arr.length} \u6761\u91CC\u6CA1\u6709 model \u5B57\u6BB5\uFF08keys=${keyList(best?.session)}\uFF09`);
   }
@@ -1222,7 +1267,7 @@ function parseQuotas(payload) {
   }
   return { accounts, noWindow };
 }
-function parseRoute(concurrencyPayload, modelID) {
+function parseRoute(concurrencyPayload, modelID, routePayload) {
   const root = asRecord(concurrencyPayload);
   const active = root && Array.isArray(root["active"]) ? root["active"] : [];
   const activeGroups = [];
@@ -1234,8 +1279,25 @@ function parseRoute(concurrencyPayload, modelID) {
     if (m === "" || !p) continue;
     if (!activeGroups.some((g) => g.group === m && g.provider === p)) activeGroups.push({ group: m, provider: p });
   }
-  if (!modelID) return { activeNow: false, activeGroups };
-  const candidates = /* @__PURE__ */ new Set([`group/${modelID}`, modelID]);
+  const candidates = modelID ? /* @__PURE__ */ new Set([`group/${modelID}`, modelID]) : void 0;
+  const routeRec = asRecord(asRecord(routePayload)?.["route"]);
+  if (routeRec) {
+    const asked = typeof routeRec["asked"] === "string" ? routeRec["asked"] : void 0;
+    const model = typeof routeRec["model"] === "string" ? routeRec["model"] : void 0;
+    const done = routeRec["done"] === true;
+    const isMine = asked !== void 0 && (!candidates || candidates.has(asked));
+    if (isMine && model !== void 0 && model !== "") {
+      const slash = model.indexOf("/");
+      return {
+        provider: slash > 0 ? model.slice(0, slash) : void 0,
+        group: asked,
+        activeNow: !done,
+        activeGroups,
+        servedModel: model
+      };
+    }
+  }
+  if (!modelID || !candidates) return { activeNow: false, activeGroups };
   const mine = activeGroups.find((g) => candidates.has(g.group));
   return {
     provider: mine?.provider,
@@ -1244,14 +1306,61 @@ function parseRoute(concurrencyPayload, modelID) {
     activeGroups
   };
 }
+function parseQuotasHistory(payload, providerWanted) {
+  const root = asRecord(payload);
+  const data = root && Array.isArray(root["data"]) ? root["data"] : [];
+  const entry = data.map(asRecord).find((r) => r && (providerWanted === void 0 || r["provider"] === providerWanted));
+  if (!entry) return { provider: void 0, windows: [] };
+  const provider = typeof entry["provider"] === "string" ? entry["provider"] : void 0;
+  const lines = Array.isArray(entry["lines"]) ? entry["lines"] : [];
+  const windows = [];
+  for (const line of lines) {
+    const rec2 = asRecord(line);
+    if (!rec2) continue;
+    const name = typeof rec2["name"] === "string" ? rec2["name"] : "?";
+    const last = asRecord(rec2["last"]) ?? (() => {
+      const pts = Array.isArray(rec2["points"]) ? rec2["points"] : [];
+      const lastPt = pts.length > 0 ? asRecord(pts[pts.length - 1]) : void 0;
+      return lastPt;
+    })();
+    if (!last) continue;
+    const left = toNum(last["left"]);
+    if (left === void 0) continue;
+    const usedPct = Math.max(0, Math.min(100, 100 - left));
+    const resetAt = timeToMs(last["resetsAt"]);
+    const { label, cycle } = magpieWindowInfo(name);
+    windows.push({
+      name,
+      label,
+      usedPct,
+      resetAt,
+      resetKind: resetAt !== void 0 ? "window" : "unknown",
+      cycle
+    });
+  }
+  return { provider, windows };
+}
 function parseMagpieSnapshot(input) {
   const { accounts, noWindow } = parseQuotas(input.quotas);
   const modelID = input.modelID;
-  const route = parseRoute(input.concurrency, modelID);
+  const route = parseRoute(input.concurrency, modelID, input.routePayload);
   const observedAt = route.activeNow ? input.readAt : 0;
   if (route.provider !== void 0) {
     for (const a of accounts) {
       if (a.provider === route.provider) a.active = true;
+    }
+  }
+  if (input.historyProvider !== void 0 && !accounts.some((a) => a.provider === input.historyProvider)) {
+    const h = parseQuotasHistory(input.history, input.historyProvider);
+    if (h.provider === input.historyProvider && h.windows.length > 0) {
+      accounts.push({
+        key: `${h.provider}#history`,
+        provider: h.provider,
+        label: magpieProviderShort(h.provider),
+        windows: h.windows,
+        source: "history",
+        sampledAt: input.readAt
+      });
     }
   }
   const limitRec = asRecord(input.limit);
@@ -1269,6 +1378,7 @@ function parseMagpieSnapshot(input) {
     pool,
     route: { provider: route.provider, group: route.group, activeNow: route.activeNow, observedAt },
     activeGroups: route.activeGroups,
+    servedModel: route.servedModel,
     keyLimit,
     readAt: input.readAt
   };
@@ -1314,17 +1424,41 @@ async function fetchMagpie(p, ctx) {
   if (!p.apiKey) throw new Error("magpie provider \u7F3A\u5C11 apiKey\uFF08\u672C\u5730\u7F51\u5173\u53EF\u5728\u914D\u7F6E\u91CC\u628A key \u586B\u6210 magpie\uFF09");
   const statsBase = magpieStatsBase(p.baseURL ?? LOCAL_DEFAULT);
   const readAt = Date.now();
+  const group = ctx?.modelID ? configModelID(ctx.modelID) ?? ctx.modelID : void 0;
+  const routeUrl = ctx?.sessionID ? `${statsBase}/magpie/route?session=${encodeURIComponent(ctx.sessionID)}` : void 0;
   const settled = await Promise.allSettled([
     getMagpieJson(`${statsBase}/magpie/quotas?kept=1`, p.apiKey),
     getMagpieJson(`${statsBase}/magpie/concurrency`, p.apiKey),
-    getMagpieJson(`${statsBase}/magpie/limit`, p.apiKey)
+    getMagpieJson(`${statsBase}/magpie/limit`, p.apiKey),
+    routeUrl ? getMagpieJson(routeUrl, p.apiKey) : Promise.resolve(void 0)
   ]);
   if (settled[0].status !== "fulfilled") throw mapStatusError(settled[0].reason);
   const quotas = settled[0].value;
   const concurrency = settled[1].status === "fulfilled" ? settled[1].value : void 0;
   const limit = settled[2].status === "fulfilled" ? settled[2].value : void 0;
-  const group = ctx?.modelID ? configModelID(ctx.modelID) ?? ctx.modelID : void 0;
-  const snap = parseMagpieSnapshot({ quotas, concurrency, limit, modelID: group, readAt });
+  const routePayload = settled[3].status === "fulfilled" ? settled[3].value : void 0;
+  const snap0 = parseMagpieSnapshot({ quotas, concurrency, routePayload, limit, modelID: group, readAt });
+  const effective = snap0.route.provider;
+  let history;
+  if (effective !== void 0 && !snap0.accounts.some((a) => a.provider === effective)) {
+    try {
+      history = await getMagpieJson(
+        `${statsBase}/magpie/quotas/history?kept=1&provider=${encodeURIComponent(effective)}`,
+        p.apiKey
+      );
+    } catch {
+    }
+  }
+  const snap = parseMagpieSnapshot({
+    quotas,
+    concurrency,
+    routePayload,
+    limit,
+    modelID: group,
+    history,
+    historyProvider: effective,
+    readAt
+  });
   return {
     magpie: snap,
     windows: [],
@@ -2256,10 +2390,12 @@ function QuotaPanel(props) {
     const hint = props.routeHint?.();
     const acctRaw = m.route.provider ?? hint?.provider;
     const acctLabel = acctRaw ? magpieProviderShort(acctRaw) : void 0;
+    const subCount = (props.subModels?.() ?? []).length;
+    const subSuffix = subCount > 0 ? ` +${subCount}` : "";
     rows.push((() => {
       var _el$22 = _$createElement("text"), _el$23 = _$createElement("span");
       _$insertNode(_el$22, _el$23);
-      _$insert(_el$23, () => truncateVisual(acctLabel ? `${acctLabel} \xB7 ${magpieRouteModelLabel()}` : magpieRouteModelLabel(), gauge() - 10));
+      _$insert(_el$23, () => truncateVisual(acctLabel ? `${acctLabel} \xB7 ${magpieRouteModelLabel()}${subSuffix}` : `${magpieRouteModelLabel()}${subSuffix}`, gauge() - 10));
       _$insert(_el$22, _$createComponent(Show, {
         get when() {
           return m.route.activeNow;
@@ -2382,15 +2518,40 @@ function QuotaPanel(props) {
           return _el$36;
         })());
       }
-      for (const f of magpieL3Footers(m, shown.length)) {
+      const subs = props.subModels?.() ?? [];
+      for (const sm of subs.slice(0, 2)) {
+        const shortModel = sm.model.includes("/") ? sm.model.slice(sm.model.indexOf("/") + 1) : sm.model;
+        const who = sm.agent ?? "\u5B50\u4EE3\u7406";
         rows.push((() => {
           var _el$38 = _$createElement("text"), _el$39 = _$createElement("span");
           _$insertNode(_el$38, _el$39);
-          _$insert(_el$39, () => truncateVisual(f, gauge()));
+          _$insert(_el$39, () => truncateVisual(` ${who} \u2192 ${shortModel}`, gauge()));
           _$effect((_$p) => _$setProp(_el$39, "style", {
             fg: pal().muted
           }, _$p));
           return _el$38;
+        })());
+      }
+      if (subs.length > 2) {
+        rows.push((() => {
+          var _el$40 = _$createElement("text"), _el$41 = _$createElement("span");
+          _$insertNode(_el$40, _el$41);
+          _$insert(_el$41, () => ` \u53E6 ${subs.length - 2} \u4E2A\u5B50\u6A21\u578B`);
+          _$effect((_$p) => _$setProp(_el$41, "style", {
+            fg: pal().muted
+          }, _$p));
+          return _el$40;
+        })());
+      }
+      for (const f of magpieL3Footers(m, shown.length)) {
+        rows.push((() => {
+          var _el$42 = _$createElement("text"), _el$43 = _$createElement("span");
+          _$insertNode(_el$42, _el$43);
+          _$insert(_el$43, () => truncateVisual(f, gauge()));
+          _$effect((_$p) => _$setProp(_el$43, "style", {
+            fg: pal().muted
+          }, _$p));
+          return _el$42;
         })());
       }
     }
@@ -2495,11 +2656,11 @@ function QuotaPanel(props) {
     return rows;
   };
   return (() => {
-    var _el$40 = _$createElement("box"), _el$41 = _$createElement("text"), _el$42 = _$createElement("span"), _el$43 = _$createElement("span");
-    _$insertNode(_el$40, _el$41);
+    var _el$44 = _$createElement("box"), _el$45 = _$createElement("text"), _el$46 = _$createElement("span"), _el$47 = _$createElement("span");
+    _$insertNode(_el$44, _el$45);
     var _ref$ = boxEl;
-    typeof _ref$ === "function" ? _$use(_ref$, _el$40) : boxEl = _el$40;
-    _$spread(_el$40, _$mergeProps(borderProps, {
+    typeof _ref$ === "function" ? _$use(_ref$, _el$44) : boxEl = _el$44;
+    _$spread(_el$44, _$mergeProps(borderProps, {
       "paddingTop": 0,
       "paddingBottom": 0,
       get paddingLeft() {
@@ -2512,60 +2673,60 @@ function QuotaPanel(props) {
       "gap": 0,
       "onSizeChange": measure
     }), true);
-    _$insertNode(_el$41, _el$42);
-    _$insertNode(_el$41, _el$43);
-    _$setProp(_el$41, "onMouseUp", toggle);
-    _$insert(_el$42, () => open() ? FOLD_OPEN : FOLD_SHUT);
-    _$insert(_el$43, headTitle);
-    _$insert(_el$41, _$createComponent(Show, {
+    _$insertNode(_el$45, _el$46);
+    _$insertNode(_el$45, _el$47);
+    _$setProp(_el$45, "onMouseUp", toggle);
+    _$insert(_el$46, () => open() ? FOLD_OPEN : FOLD_SHUT);
+    _$insert(_el$47, headTitle);
+    _$insert(_el$45, _$createComponent(Show, {
       get when() {
         return headMeta();
       },
       get children() {
-        var _el$44 = _$createElement("span");
-        _$insert(_el$44, headMeta);
-        _$effect((_$p) => _$setProp(_el$44, "style", {
+        var _el$48 = _$createElement("span");
+        _$insert(_el$48, headMeta);
+        _$effect((_$p) => _$setProp(_el$48, "style", {
           fg: dimColor(pal().muted, 0.6)
         }, _$p));
-        return _el$44;
+        return _el$48;
       }
     }), null);
-    _$insert(_el$41, _$createComponent(Show, {
+    _$insert(_el$45, _$createComponent(Show, {
       get when() {
         return _$memo(() => !!(open() && headClock()))() && headPad();
       },
       get children() {
-        var _el$45 = _$createElement("span");
-        _$insert(_el$45, () => headPad() + headClock());
-        _$effect((_$p) => _$setProp(_el$45, "style", {
+        var _el$49 = _$createElement("span");
+        _$insert(_el$49, () => headPad() + headClock());
+        _$effect((_$p) => _$setProp(_el$49, "style", {
           fg: snap()?.stale === true ? pal().warning : dimColor(pal().muted, 0.7)
         }, _$p));
-        return _el$45;
+        return _el$49;
       }
     }), null);
-    _$insert(_el$41, _$createComponent(Show, {
+    _$insert(_el$45, _$createComponent(Show, {
       get when() {
         return _$memo(() => !!(!open() && foldedPct()))() && foldedPad();
       },
       get children() {
-        var _el$46 = _$createElement("span");
-        _$insert(_el$46, () => foldedPad() + foldedPct());
-        _$effect((_$p) => _$setProp(_el$46, "style", {
+        var _el$50 = _$createElement("span");
+        _$insert(_el$50, () => foldedPad() + foldedPct());
+        _$effect((_$p) => _$setProp(_el$50, "style", {
           fg: quotaColor(headPct() ?? 0, pal())
         }, _$p));
-        return _el$46;
+        return _el$50;
       }
     }), null);
-    _$insert(_el$40, _$createComponent(Show, {
+    _$insert(_el$44, _$createComponent(Show, {
       get when() {
         return open();
       },
       get children() {
         return [(() => {
-          var _el$47 = _$createElement("text");
-          _$insert(_el$47, sep);
-          _$effect((_$p) => _$setProp(_el$47, "fg", pal().muted, _$p));
-          return _el$47;
+          var _el$51 = _$createElement("text");
+          _$insert(_el$51, sep);
+          _$effect((_$p) => _$setProp(_el$51, "fg", pal().muted, _$p));
+          return _el$51;
         })(), _$memo(() => body())];
       }
     }), null);
@@ -2575,14 +2736,14 @@ function QuotaPanel(props) {
       }, _v$1 = {
         fg: pal().primary
       };
-      _v$0 !== _p$.e && (_p$.e = _$setProp(_el$42, "style", _v$0, _p$.e));
-      _v$1 !== _p$.t && (_p$.t = _$setProp(_el$43, "style", _v$1, _p$.t));
+      _v$0 !== _p$.e && (_p$.e = _$setProp(_el$46, "style", _v$0, _p$.e));
+      _v$1 !== _p$.t && (_p$.t = _$setProp(_el$47, "style", _v$1, _p$.t));
       return _p$;
     }, {
       e: void 0,
       t: void 0
     });
-    return _el$40;
+    return _el$44;
   })();
   function toggle() {
     setOpen((prev) => {
@@ -2895,6 +3056,7 @@ var tui = async (api, options) => {
     const [title, setTitle] = createSignal2(opts.title ?? "\u5957\u9910\u7528\u91CF");
     let detectedProviderID;
     let detectedModelID;
+    let detectedSubModels = [];
     const magpieGroupSeen = /* @__PURE__ */ new Map();
     const MAGPIE_SEEN_FILE = path4.join(os4.homedir(), ".local", "state", "opencode", "quota-switch-magpie.json");
     let magpieSeenDirty = false;
@@ -2911,6 +3073,7 @@ var tui = async (api, options) => {
         const r = await detectActiveProvider(api, { sessionID: currentSessionID, known });
         r.notes.forEach((n) => trace(`  \u63A2\u6D4B: ${n}`));
         if (r.modelID !== void 0 && !unsupportedProviderID) detectedModelID = r.modelID;
+        if (r.subModels !== void 0 && !unsupportedProviderID) detectedSubModels = r.subModels;
         if (r.providerID === void 0) {
           trace(`\u63A2\u6D4B\u672A\u547D\u4E2D\uFF0C\u6CBF\u7528\u4E0A\u6B21\u7ED3\u679C ${detectedProviderID ?? "(\u65E0\uFF0C\u4ECD\u663E\u793A\u9ED8\u8BA4)"}`);
           return;
@@ -2992,7 +3155,7 @@ var tui = async (api, options) => {
         lastFetch = now;
         const mySeq = ++fetchSeq;
         try {
-          const quota = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID });
+          const quota = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID, sessionID: currentSessionID });
           if (mySeq !== fetchSeq) {
             trace(`\u4E22\u5F03\u8FC7\u671F\u54CD\u5E94 provider=${adapter.label} seq=${mySeq}/${fetchSeq}`);
             return true;
@@ -3050,6 +3213,7 @@ var tui = async (api, options) => {
           theme: api.theme,
           kv,
           routeModelID: () => detectedModelID,
+          subModels: () => detectedSubModels,
           routeHint: () => {
             if (!detectedModelID) return void 0;
             const group = detectedModelID.startsWith("group/") ? detectedModelID : `group/${detectedModelID}`;
@@ -3090,7 +3254,7 @@ var tui = async (api, options) => {
         try {
           const adapter = adapterForProviderId("magpie");
           if (!adapter) return;
-          const q = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID });
+          const q = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID, sessionID: currentSessionID });
           const mag = q.magpie;
           if (!mag) return;
           for (const g of mag.activeGroups ?? []) {

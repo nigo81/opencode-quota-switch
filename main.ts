@@ -329,6 +329,8 @@ const tui: TuiPlugin = async (api, options) => {
    * 只有 ui.model 层可靠，其余层不写这个字段。
    */
   let detectedModelID: string | undefined
+  /** subagent 会话在用的模型（近 15 分钟、parent=主会话、去重、剔除主模型） */
+  let detectedSubModels: Array<{ agent?: string; model: string }> = []
   /**
    * magpie 路由观测（kv 持久化，跨重启）：模型组 → { provider, lastSeen }。
    * concurrency.active[] 只在请求在途的几秒里有数据——重启后内存观测清空，
@@ -412,6 +414,7 @@ const tui: TuiPlugin = async (api, options) => {
       // 探测到不支持的 provider（如 Claude）时保留旧值，否则 magpie 路由行会显示
       // `<claude model> · zcode` 这种两条管道时钟错位的组合。
       if (r.modelID !== undefined && !unsupportedProviderID) detectedModelID = r.modelID
+      if (r.subModels !== undefined && !unsupportedProviderID) detectedSubModels = r.subModels
       // 探测失败时保留上一次成功的值。之前这里无条件覆盖成 undefined，
       // activeAdapter() 于是回落到 candidates[0]（GLM），面板每 3s 闪一次。
       if (r.providerID === undefined) {
@@ -574,7 +577,7 @@ const tui: TuiPlugin = async (api, options) => {
       lastFetch = now
       const mySeq = ++fetchSeq
       try {
-        const quota = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID })
+        const quota = await fetchQuota(adapter, getProviders(), { modelID: detectedModelID, sessionID: currentSessionID })
         // 过期响应直接丢：晚到的旧 provider 数据会盖掉新的，用户看到串台。
         // 对调用方来说这算「跑过了」——已经有更新的请求在途，不用补。
         if (mySeq !== fetchSeq) {
@@ -662,6 +665,7 @@ const tui: TuiPlugin = async (api, options) => {
         theme: api.theme,
         kv,
         routeModelID: () => detectedModelID,
+        subModels: () => detectedSubModels,
         routeHint: () => {
           if (!detectedModelID) return undefined
           const group = detectedModelID.startsWith("group/") ? detectedModelID : `group/${detectedModelID}`
@@ -714,7 +718,7 @@ const tui: TuiPlugin = async (api, options) => {
       try {
         const adapter = adapterForProviderId("magpie")
         if (!adapter) return
-        const q = (await fetchQuota(adapter, getProviders(), { modelID: detectedModelID })) as {
+        const q = (await fetchQuota(adapter, getProviders(), { modelID: detectedModelID, sessionID: currentSessionID })) as {
           magpie?: { route?: { provider?: string; activeNow: boolean }; activeGroups?: Array<{ group: string; provider: string }> }
         }
         const mag = q.magpie

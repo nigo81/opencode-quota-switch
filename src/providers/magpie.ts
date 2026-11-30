@@ -79,22 +79,50 @@ async function fetchMagpie(p: ProviderLike, ctx?: FetchCtx): Promise<ProviderQuo
   const statsBase = magpieStatsBase(p.baseURL ?? LOCAL_DEFAULT)
 
   const readAt = Date.now()
+  const group = ctx?.modelID ? (configModelID(ctx.modelID) ?? ctx.modelID) : undefined
+  // route?session=：按会话精确的路由观测（空闲也有值，oracle 2026-11-30 调查）
+  const routeUrl = ctx?.sessionID
+    ? `${statsBase}/magpie/route?session=${encodeURIComponent(ctx.sessionID)}`
+    : undefined
   const settled = await Promise.allSettled([
     getMagpieJson(`${statsBase}/magpie/quotas?kept=1`, p.apiKey),
     getMagpieJson(`${statsBase}/magpie/concurrency`, p.apiKey),
     getMagpieJson(`${statsBase}/magpie/limit`, p.apiKey),
+    routeUrl ? getMagpieJson(routeUrl, p.apiKey) : Promise.resolve(undefined),
   ])
   // quotas 是必需端点：失败整张快照失败（文案走映射）
   if (settled[0].status !== "fulfilled") throw mapStatusError(settled[0].reason)
   const quotas = settled[0].value
   const concurrency = settled[1].status === "fulfilled" ? settled[1].value : undefined
   const limit = settled[2].status === "fulfilled" ? settled[2].value : undefined
+  const routePayload = settled[3].status === "fulfilled" ? settled[3].value : undefined
 
-  // 模型键 → 网关模型 id：ctx.modelID 是 opencode 配置的模型键（tier-fast），
-  // 先查配置里 models.<键>.modelID（group/tier-fast）；查不到就用原值（有的配置直接写全 id）
-  const group = ctx?.modelID ? (configModelID(ctx.modelID) ?? ctx.modelID) : undefined
+  const snap0 = parseMagpieSnapshot({ quotas, concurrency, routePayload, limit, modelID: group, readAt })
+  // coding plan key（如 zhipu）不在 /quotas 列表里：对路由命中的缺席 provider 补一次
+  // history 采样（~21KB，成功后合成账号窗口）
+  const effective = snap0.route.provider
+  let history: unknown
+  if (effective !== undefined && !snap0.accounts.some((a) => a.provider === effective)) {
+    try {
+      history = await getMagpieJson(
+        `${statsBase}/magpie/quotas/history?kept=1&provider=${encodeURIComponent(effective)}`,
+        p.apiKey,
+      )
+    } catch {
+      /* history 失败静默：账号缺席就缺席，无窗口提示兜底 */
+    }
+  }
 
-  const snap = parseMagpieSnapshot({ quotas, concurrency, limit, modelID: group, readAt })
+  const snap = parseMagpieSnapshot({
+    quotas,
+    concurrency,
+    routePayload,
+    limit,
+    modelID: group,
+    history,
+    historyProvider: effective,
+    readAt,
+  })
   return {
     magpie: snap,
     windows: [],

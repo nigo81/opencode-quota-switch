@@ -104,6 +104,40 @@ function rankSessions(list: unknown[]): { s: Rec; t: number; by: string; tier: T
  * 排除子会话 + 只按 viewed 打分（2026-10-21 修）：子会话的 updated 总是最新，
  * 不排掉它就会把面板带去子 agent 的 provider。
  */
+
+/**
+ * subagent 模型收集（oracle 调查 2026-11-30）：session.list 已含子会话（parentID=父 id，
+ * model={id, providerID}，agent="oracle"|"fixer"…）。取主会话的、近 15 分钟内更新的子会话，
+ * 按 providerID/modelID 去重，剔除与主模型相同的项。
+ */
+function collectSubModels(
+  arr: Rec[],
+  mainID: string,
+  nowMs: number,
+  mainModelKey?: string,
+): Array<{ agent?: string; model: string }> {
+  const cutoff = nowMs - 15 * 60_000
+  const out = new Map<string, { agent?: string; model: string }>()
+  for (const s of arr) {
+    if (!isSubSession(s)) continue
+    const parent =
+      typeof s.parentID === "string" ? s.parentID : typeof s.parent_id === "string" ? s.parent_id : undefined
+    if (parent !== mainID) continue
+    const score = sessionTimeScore(s)
+    if (score && score.t < cutoff) continue
+    const m = rec(s["model"])
+    const pid = typeof m?.["providerID"] === "string" ? (m["providerID"] as string) : undefined
+    const mid = typeof m?.["id"] === "string" ? (m["id"] as string) : undefined
+    if (!pid || !mid) continue
+    const key = `${pid}/${mid}`
+    if (mainModelKey !== undefined && (key === mainModelKey || mid === mainModelKey)) continue
+    if (!out.has(key)) {
+      out.set(key, { agent: typeof s.agent === "string" ? s.agent : undefined, model: key })
+    }
+  }
+  return [...out.values()]
+}
+
 function pickMostViewedSession(list: unknown[]): { session: Rec; id?: string; rankBy: string } | undefined {
   const best = rankSessions(list)[0]
   if (!best) return undefined
@@ -211,6 +245,13 @@ export type ProbeResult = {
    * 后面几层从会话记录反推，形状不稳定，不强行取。
    */
   modelID?: string
+  /** 主会话 id（收集 subModels 时确定；供调用方做父子关联） */
+  mainSessionID?: string
+  /**
+   * subagent 会话在用的模型（近 15 分钟内更新、parent=主会话，按 模型 去重）。
+   * 与主模型相同的已剔除。layer 1 命中时仅 magpie provider 才补查会话列表（控制成本）。
+   */
+  subModels?: Array<{ agent?: string; model: string }>
   /** 每层探测的结论，写进 trace 便于排障 */
   notes: string[]
 }
@@ -224,6 +265,14 @@ export type ProbeOptions = {
   sessionID?: string
   /** 本插件支持的 providerID 白名单 */
   known?: readonly string[]
+}
+
+/** 从会话条目取主模型对比键（modelID 优先，缺了拼 providerID/id） */
+function pickModelKey(s: Rec | undefined): string | undefined {
+  if (!s) return undefined
+  const m = rec(s["model"])
+  const mid = typeof m?.["id"] === "string" ? (m["id"] as string) : undefined
+  return mid
 }
 
 /** 异常取第一行消息（trace 里不铺栈） */
@@ -287,62 +336,7 @@ export async function detectActiveProvider(
   const ui = rec(a.ui) ?? {}
   const client = rec(a.client) ?? {}
 
-  // ── 第 1 层（最高优先级）：api.ui.model —— 宿主直接给出的「当前选中的模型」 ──
-  // 为什么放最前：它是宿主**主动告知**的当前模型，与状态栏显示的同源
-  // （host.local.model.selection()），零往返、不依赖任何会话启发式，
-  // 比「会话里存的最后用过的模型」更接近「我现在在用什么」。
-  //
-  // ⚠️ 宿主 v2.2.5 的 api.ui.model.current 是**方法**不是值
-  // （packages/tui/src/plugin/api.tsx）：
-  //   current() { const selection = host.local.model.selection(); if (!selection) return
-  //              return { providerID: selection.providerID, modelID: selection.modelID, ... } }
-  // 早期版本把它当值读，而 rec() 只接受 object，函数直接被拒收 → 这一层整层空转（死代码）。
-  // 所以这里「是函数就调用它」，返回值再喂给 pickProviderIDFromModelLike。
-  const uiModel = rec(ui.model) ?? {}
-  for (const key of ["current", "selected", "active", "value"]) {
-    const v = uiModel[key]
-    if (v === undefined) continue
-    const isFn = typeof v === "function"
-    let r: unknown = v
-    if (isFn) {
-      try {
-        // 用 ui.model 当 this，和宿主实现一致
-        r = (v as () => unknown).call(uiModel)
-      } catch {
-        continue // 这个成员调不动，试下一个 key
-      }
-      // 宿主实现是同步的。万一返回 Promise 就跳过（不 await）：这一层保持同步语义，
-      // 探测函数整体虽是 async，但不该在这里等一个来路不明的异步值
-      if (isThenable(r)) continue
-    }
-    const id = pickProviderIDFromModelLike(r, known)
-    if (id) {
-      // 顺带取 modelID（magpie 路由 join 用）：selection 形状是
-      // { providerID, modelID } 或 { info: { modelID } }，两种都试
-      const rr = rec(r)
-      let mid: string | undefined
-      for (const mk of ["modelID", "modelId"]) {
-        const v = rr?.[mk]
-        if (typeof v === "string" && v !== "") {
-          mid = v
-          break
-        }
-      }
-      if (!mid) {
-        const sub = rec(rr?.["info"]) ?? rec(rr?.["model"])
-        for (const mk of ["modelID", "modelId"]) {
-          const v = sub?.[mk]
-          if (typeof v === "string" && v !== "") {
-            mid = v
-            break
-          }
-        }
-      }
-      // 方法形态带括号、值形态不带：两代宿主都出现过，排障时能一眼看出走的哪条
-      notes.push(isFn ? `api.ui.model.${key}() → ${id}` : `api.ui.model.${key} → ${id}`)
-      return mid ? { providerID: id, modelID: mid, notes } : { providerID: id, notes }
-    }
-  }
+  const wantID = typeof opts.sessionID === "string" ? opts.sessionID.trim() : ""
 
   /**
    * 取一次会话列表：第 2 层（精确匹配）与第 3 层（时间启发式）共用同一次结果。
@@ -400,13 +394,89 @@ export async function detectActiveProvider(
     return listPromise
   }
 
+  // ── 第 1 层（最高优先级）：api.ui.model —— 宿主直接给出的「当前选中的模型」 ──
+  // 为什么放最前：它是宿主**主动告知**的当前模型，与状态栏显示的同源
+  // （host.local.model.selection()），零往返、不依赖任何会话启发式，
+  // 比「会话里存的最后用过的模型」更接近「我现在在用什么」。
+  //
+  // ⚠️ 宿主 v2.2.5 的 api.ui.model.current 是**方法**不是值
+  // （packages/tui/src/plugin/api.tsx）：
+  //   current() { const selection = host.local.model.selection(); if (!selection) return
+  //              return { providerID: selection.providerID, modelID: selection.modelID, ... } }
+  // 早期版本把它当值读，而 rec() 只接受 object，函数直接被拒收 → 这一层整层空转（死代码）。
+  // 所以这里「是函数就调用它」，返回值再喂给 pickProviderIDFromModelLike。
+  const uiModel = rec(ui.model) ?? {}
+  for (const key of ["current", "selected", "active", "value"]) {
+    const v = uiModel[key]
+    if (v === undefined) continue
+    const isFn = typeof v === "function"
+    let r: unknown = v
+    if (isFn) {
+      try {
+        // 用 ui.model 当 this，和宿主实现一致
+        r = (v as () => unknown).call(uiModel)
+      } catch {
+        continue // 这个成员调不动，试下一个 key
+      }
+      // 宿主实现是同步的。万一返回 Promise 就跳过（不 await）：这一层保持同步语义，
+      // 探测函数整体虽是 async，但不该在这里等一个来路不明的异步值
+      if (isThenable(r)) continue
+    }
+    const id = pickProviderIDFromModelLike(r, known)
+    if (id) {
+      // 顺带取 modelID（magpie 路由 join 用）：selection 形状是
+      // { providerID, modelID } 或 { info: { modelID } }，两种都试
+      const rr = rec(r)
+      let mid: string | undefined
+      for (const mk of ["modelID", "modelId"]) {
+        const v = rr?.[mk]
+        if (typeof v === "string" && v !== "") {
+          mid = v
+          break
+        }
+      }
+      if (!mid) {
+        const sub = rec(rr?.["info"]) ?? rec(rr?.["model"])
+        for (const mk of ["modelID", "modelId"]) {
+          const v = sub?.[mk]
+          if (typeof v === "string" && v !== "") {
+            mid = v
+            break
+          }
+        }
+      }
+      // 方法形态带括号、值形态不带：两代宿主都出现过，排障时能一眼看出走的哪条
+      notes.push(isFn ? `api.ui.model.${key}() → ${id}` : `api.ui.model.${key} → ${id}`)
+      // magpie：补查会话列表收集 subagent 模型（其它 provider 不做——控制探测成本）
+      let subModels: Array<{ agent?: string; model: string }> | undefined
+      if (id === "magpie") {
+        try {
+          const arr = await fetchSessionList()
+          if (arr) {
+            const mainID = wantID !== "" ? wantID : undefined
+            if (mainID) subModels = collectSubModels(arr as Rec[], mainID, Date.now(), mid)
+          }
+        } catch {
+          /* 收集失败不影响主路径 */
+        }
+      }
+      if (subModels !== undefined) {
+        return mid
+          ? { providerID: id, modelID: mid, mainSessionID: wantID || undefined, subModels, notes }
+          : { providerID: id, notes }
+      }
+      if (mid) return { providerID: id, modelID: mid, mainSessionID: wantID || undefined, notes }
+      return { providerID: id, notes }
+    }
+  }
+
+
   // ── 第 2 层：按宿主给的 session id 精确匹配 ──────────────────────────────────
   // 为什么排在 ui.model 之后：ui.model 是宿主主动告知的当前模型（第 1 层），更权威。
   // 这一层是「宿主没给 ui.model」时的次优解 —— 会话条目里的 model 是
   // 「**该会话最后用过的模型**」，不是宿主当前选中的模型；但宿主既然把当前会话 id
   // 给了，按 id 精确匹配仍能确定「是哪个会话」（实测 11:33 两条 deepseek 探针会话
   // 按时间排在前面把面板带偏，光靠时间排序猜不出来）。
-  const wantID = typeof opts.sessionID === "string" ? opts.sessionID.trim() : ""
   if (wantID !== "") {
     const arr = await fetchSessionList()
     if (!arr) {
@@ -432,7 +502,13 @@ export async function detectActiveProvider(
         if (id) {
           // 命中即返回：省一次往返，也避免后面的层给出不同答案
           notes.push(`client.session.list() 精确匹配 session=…${wantID.slice(-6)} → ${id}`)
-          return { providerID: id, notes }
+          const subs =
+            id === "magpie" && arr
+              ? collectSubModels(arr as Rec[], wantID, Date.now(), pickModelKey(hit))
+              : undefined
+          return subs !== undefined
+            ? { providerID: id, mainSessionID: wantID, subModels: subs, notes }
+            : { providerID: id, notes }
         }
         notes.push(
           `精确匹配命中但没有 model 字段（session=…${wantID.slice(-6)}，keys=${keyList(hit)}）`,
@@ -459,7 +535,14 @@ export async function detectActiveProvider(
       notes.push(
         `client.session.list() ${arr.length} 条 → 当前会话 …${best?.id?.slice(-6)} (${best?.rankBy}) → ${id} | top3 ${top}`,
       )
-      return { providerID: id, notes }
+      const mainID = typeof best?.id === "string" ? best.id : undefined
+      const subs =
+        id === "magpie" && arr && mainID
+          ? collectSubModels(arr as Rec[], mainID, Date.now(), pickModelKey(best?.session))
+          : undefined
+      return subs !== undefined
+        ? { providerID: id, mainSessionID: mainID, subModels: subs, notes }
+        : { providerID: id, notes }
     }
     notes.push(`client.session.list() ${arr.length} 条里没有 model 字段（keys=${keyList(best?.session)}）`)
   }

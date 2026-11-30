@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import {
   isQuotaWindow,
+  parseQuotasHistory,
   magpieProviderShort,
   magpieWindowShort,
   parseMagpieSnapshot,
@@ -149,6 +150,76 @@ test("折叠门：parseRoute 对 group 前缀与裸模型键都命中", () => {
   assert.equal(parseRoute(c, "group/tier-max").provider, "zhipu")
   assert.equal(parseRoute(c, "group/nonexistent").provider, undefined)
   assert.equal(parseRoute(c, "group/nonexistent").activeNow, false)
+})
+
+// ---------------------------------------------------------------------------
+// history 合成门（Q1：zhipu coding plan key 不在 /quotas 列表）
+// ---------------------------------------------------------------------------
+
+test("history 门：left → 已用% 换算，窗口短名走 magpieWindowInfo", () => {
+  const h = parseQuotasHistory(FIX("history-zhipu"), "zhipu")
+  assert.equal(h.provider, "zhipu")
+  assert.ok(h.windows.length >= 2, `至少 5h/7d 两窗: ${h.windows.map((w) => w.label).join(",")}`)
+  const five = h.windows.find((w) => w.label === "5h")!
+  // fixture 首点 left=98 → 已用 2；末点按真实值断言区间
+  assert.ok(five.usedPct >= 0 && five.usedPct <= 100)
+  assert.equal(five.cycle, "short")
+  const mcp = h.windows.find((w) => w.label === "MCP")!
+  assert.equal(mcp.cycle, "long")
+})
+
+test("history 门：快照合成——仅当路由 provider 不在 accounts 时", () => {
+  const snap = parseMagpieSnapshot({
+    quotas: FIX("quotas"),
+    modelID: "group/tier-fast",
+    history: FIX("history-zhipu"),
+    historyProvider: "zhipu",
+    readAt: READ_AT,
+  })
+  // zhipu 缺席 /quotas → history 合成一个账号
+  const zhipu = snap.accounts.find((a) => a.provider === "zhipu")
+  assert.ok(zhipu, "zhipu 应由 history 合成")
+  assert.equal(zhipu.source, "history")
+  assert.ok(zhipu.windows.length >= 2)
+  assert.equal(zhipu.label, "Zhipu")
+  // 已在 accounts 的 provider 不合成
+  const snap2 = parseMagpieSnapshot({
+    quotas: FIX("quotas"),
+    history: FIX("history-zhipu"),
+    historyProvider: "zcode",
+    readAt: READ_AT,
+  })
+  assert.equal(snap2.accounts.filter((a) => a.provider === "zcode").some((a) => a.source === "history"), false)
+})
+
+// ---------------------------------------------------------------------------
+// route?session= 优先级门（Q2）
+// ---------------------------------------------------------------------------
+
+test("route 门：route?session= 优先于 concurrency，done=false ⇒ activeNow", () => {
+  const routePayload = {
+    route: {
+      asked: "group/tier-fast",
+      group: "tier-fast",
+      model: "zhipu/glm-5.3-flash",
+      tries: [{ model: "zhipu/glm-5.3-flash", done: false }],
+      done: false,
+    },
+  }
+  const r = parseRoute(FIX("concurrency"), "group/tier-fast", routePayload)
+  assert.equal(r.provider, "zhipu")
+  assert.equal(r.activeNow, true)
+  assert.equal(r.servedModel, "zhipu/glm-5.3-flash")
+  // done=true（上次已完成）→ provider 仍给出，activeNow=false
+  const r2 = parseRoute({ active: [] }, "group/tier-fast", {
+    route: { asked: "group/tier-fast", model: "zhipu/glm-5.3-flash", done: true },
+  })
+  assert.equal(r2.provider, "zhipu")
+  assert.equal(r2.activeNow, false)
+  // asked 与当前模型不符 → 不采纳，退回 concurrency
+  const r3 = parseRoute(FIX("concurrency"), "group/tier-max", routePayload)
+  assert.equal(r3.provider, "zhipu")
+  assert.equal(r3.servedModel, undefined)
 })
 
 // ---------------------------------------------------------------------------

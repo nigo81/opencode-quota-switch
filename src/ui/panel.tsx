@@ -76,6 +76,8 @@ export type QuotaPanelProps = {
    * 返回 { provider, lastSeen } = 上次谁服务过这个组；undefined = 从未观测到。
    */
   routeHint?: () => { provider: string; lastSeen: number } | undefined
+  /** subagent 会话在用的模型（去重、剔除主模型），面板显示 +N 与明细行 */
+  subModels?: () => Array<{ agent?: string; model: string }>
 }
 
 export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
@@ -483,10 +485,15 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
     const hint = props.routeHint?.()
     const acctRaw = m.route.provider ?? hint?.provider
     const acctLabel = acctRaw ? magpieProviderShort(acctRaw) : undefined
+    const subCount = (props.subModels?.() ?? []).length
+    const subSuffix = subCount > 0 ? ` +${subCount}` : ""
     rows.push(
       <text>
         <span style={{ fg: pal().info }}>
-          {truncateVisual(acctLabel ? `${acctLabel} · ${magpieRouteModelLabel()}` : magpieRouteModelLabel(), gauge() - 10)}
+          {truncateVisual(
+            acctLabel ? `${acctLabel} · ${magpieRouteModelLabel()}${subSuffix}` : `${magpieRouteModelLabel()}${subSuffix}`,
+            gauge() - 10,
+          )}
         </span>
         <Show when={m.route.activeNow}>
           <span style={{ fg: pal().accent }}>{" ●"}</span>
@@ -545,6 +552,24 @@ export function QuotaPanel(props: QuotaPanelProps): JSX.Element {
             <span style={{ fg: r.muted ? pal().muted : r.routed ? pal().accent : pal().info }}>
               {truncateVisual(r.text, gauge())}
             </span>
+          </text>,
+        )
+      }
+      // subagent 模型明细（designer 定稿外的用户需求）：`  oracle → tier-max`
+      const subs = props.subModels?.() ?? []
+      for (const sm of subs.slice(0, 2)) {
+        const shortModel = sm.model.includes("/") ? sm.model.slice(sm.model.indexOf("/") + 1) : sm.model
+        const who = sm.agent ?? "子代理"
+        rows.push(
+          <text>
+            <span style={{ fg: pal().muted }}>{truncateVisual(` ${who} → ${shortModel}`, gauge())}</span>
+          </text>,
+        )
+      }
+      if (subs.length > 2) {
+        rows.push(
+          <text>
+            <span style={{ fg: pal().muted }}>{` 另 ${subs.length - 2} 个子模型`}</span>
           </text>,
         )
       }

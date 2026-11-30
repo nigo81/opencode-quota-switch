@@ -216,10 +216,20 @@ export type RouteInfo = {
   activeNow: boolean
   /** 本次快照里全部有在途请求的组 → provider（多模型观测） */
   activeGroups: Array<{ group: string; provider: string }>
+  /** 路由到的上游模型名（route?session= 独有，如 zhipu/glm-5.3-flash） */
+  servedModel?: string
 }
 
-/** 路由观测：快照里，当前模型组（group/<modelID> 或模型键原名）的在途 provider + 全部活跃组 */
-export function parseRoute(concurrencyPayload: unknown, modelID: string | undefined): RouteInfo {
+/**
+ * 路由观测解析。优先级（oracle 调查 2026-11-30）：
+ * 1. route?session= 按会话精确（空闲也有值，done=false ⇒ activeNow），model 的 / 前段即 provider
+ * 2. concurrency.active[] 组级观测（请求在途才有）
+ */
+export function parseRoute(
+  concurrencyPayload: unknown,
+  modelID: string | undefined,
+  routePayload?: unknown,
+): RouteInfo {
   const root = asRecord(concurrencyPayload)
   const active = root && Array.isArray(root["active"]) ? root["active"] : []
   const activeGroups: Array<{ group: string; provider: string }> = []
@@ -231,8 +241,29 @@ export function parseRoute(concurrencyPayload: unknown, modelID: string | undefi
     if (m === "" || !p) continue
     if (!activeGroups.some((g) => g.group === m && g.provider === p)) activeGroups.push({ group: m, provider: p })
   }
-  if (!modelID) return { activeNow: false, activeGroups }
-  const candidates = new Set([`group/${modelID}`, modelID])
+  const candidates = modelID ? new Set([`group/${modelID}`, modelID]) : undefined
+
+  // 1) route?session=：按会话精确
+  const routeRec = asRecord(asRecord(routePayload)?.["route"])
+  if (routeRec) {
+    const asked = typeof routeRec["asked"] === "string" ? routeRec["asked"] : undefined
+    const model = typeof routeRec["model"] === "string" ? routeRec["model"] : undefined
+    const done = routeRec["done"] === true
+    const isMine = asked !== undefined && (!candidates || candidates.has(asked))
+    if (isMine && model !== undefined && model !== "") {
+      const slash = model.indexOf("/")
+      return {
+        provider: slash > 0 ? model.slice(0, slash) : undefined,
+        group: asked,
+        activeNow: !done,
+        activeGroups,
+        servedModel: model,
+      }
+    }
+  }
+
+  // 2) concurrency 组级
+  if (!modelID || !candidates) return { activeNow: false, activeGroups }
   const mine = activeGroups.find((g) => candidates.has(g.group))
   return {
     provider: mine?.provider,
@@ -243,26 +274,92 @@ export function parseRoute(concurrencyPayload: unknown, modelID: string | undefi
 }
 
 /**
- * 主入口：三端点响应 → 面板快照。
- * @param input.group 当前模型的网关模型 id（如 "group/tier-fast"；无 group/ 前缀也认）
+ * /quotas/history 合成账号窗口（coding plan key 如 zhipu：magpie 不把它标进 /quotas
+ * 列表，但 history 端点有它的窗口采样）。取 lines[].last：left → 已用% 换算。
+ * 响应形状：{ data: [ { provider, user, lines: [ { name, points[], last:{left,resetsAt} } ] } ] }
+ */
+export function parseQuotasHistory(payload: unknown, providerWanted?: string): {
+  provider?: string
+  windows: MagpieWindow[]
+} {
+  const root = asRecord(payload)
+  const data = root && Array.isArray(root["data"]) ? root["data"] : []
+  const entry = data.map(asRecord).find((r) => r && (providerWanted === undefined || r["provider"] === providerWanted))
+  if (!entry) return { provider: undefined, windows: [] }
+  const provider = typeof entry["provider"] === "string" ? entry["provider"] : undefined
+  const lines = Array.isArray(entry["lines"]) ? entry["lines"] : []
+  const windows: MagpieWindow[] = []
+  for (const line of lines) {
+    const rec = asRecord(line)
+    if (!rec) continue
+    const name = typeof rec["name"] === "string" ? rec["name"] : "?"
+    // 优先 last；窗口刚重置后 last 为 null → 回退 points 末点（同形状）
+    const last = asRecord(rec["last"]) ?? (() => {
+      const pts = Array.isArray(rec["points"]) ? rec["points"] : []
+      const lastPt = pts.length > 0 ? asRecord(pts[pts.length - 1]) : undefined
+      return lastPt
+    })()
+    if (!last) continue
+    const left = toNum(last["left"])
+    if (left === undefined) continue
+    const usedPct = Math.max(0, Math.min(100, 100 - left))
+    const resetAt = timeToMs(last["resetsAt"])
+    const { label, cycle } = magpieWindowInfo(name)
+    windows.push({
+      name,
+      label,
+      usedPct,
+      resetAt,
+      resetKind: resetAt !== undefined ? "window" : "unknown",
+      cycle,
+    })
+  }
+  return { provider, windows }
+}
+
+/**
+ * 主入口：端点响应 → 面板快照。
+ * @param input.routePayload GET /magpie/route?session= 的响应（可选，优先于 concurrency）
+ * @param input.history GET /magpie/quotas/history?provider= 的响应（可选，
+ *        仅当路由 provider 不在 accounts 列表时由 adapter 补发后传入）
+ * @param input.historyProvider 发起 history 请求的 provider（合成账号的归属）
  */
 export function parseMagpieSnapshot(input: {
   quotas: unknown
   concurrency?: unknown
+  routePayload?: unknown
   limit?: unknown
   modelID?: string
+  history?: unknown
+  historyProvider?: string
   readAt: number
 }): MagpieSnapshot {
   const { accounts, noWindow } = parseQuotas(input.quotas)
 
   const modelID = input.modelID
-  const route = parseRoute(input.concurrency, modelID)
+  const route = parseRoute(input.concurrency, modelID, input.routePayload)
   const observedAt = route.activeNow ? input.readAt : 0
   if (route.provider !== undefined) {
     for (const a of accounts) {
       if (a.provider === route.provider) a.active = true
     }
   }
+
+  // history 合成：路由 provider 缺席账号列表（coding plan key 如 zhipu）时补一个账号
+  if (input.historyProvider !== undefined && !accounts.some((a) => a.provider === input.historyProvider)) {
+    const h = parseQuotasHistory(input.history, input.historyProvider)
+    if (h.provider === input.historyProvider && h.windows.length > 0) {
+      accounts.push({
+        key: `${h.provider}#history`,
+        provider: h.provider,
+        label: magpieProviderShort(h.provider),
+        windows: h.windows,
+        source: "history",
+        sampledAt: input.readAt,
+      })
+    }
+  }
+
   const limitRec = asRecord(input.limit)
   const keyLimit =
     limitRec && typeof limitRec["key"] === "string"
@@ -284,6 +381,7 @@ export function parseMagpieSnapshot(input: {
     pool,
     route: { provider: route.provider, group: route.group, activeNow: route.activeNow, observedAt },
     activeGroups: route.activeGroups,
+    servedModel: route.servedModel,
     keyLimit,
     readAt: input.readAt,
   }
